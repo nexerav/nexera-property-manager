@@ -2,9 +2,9 @@
 
 The look for 1.6.0: **slate and teal**. One accent, one shadow, hairline borders, and a white app bar instead of the dark navy band.
 
-**Status: applied on branch `release/1.6.0`, not merged, not on `main`.** The owner asked for a new design on 2026-12-05. `docs/PLAN-1.6.0.md` step 0 wanted a Figma file; none exists, so this file is the design source for step 2 unless the owner names a Figma file instead. The five bookkeeping additions are untouched and still wait behind that decision.
+**Status: accepted by the owner on 2026-12-05 and merged to `main`.** It is the design source for 1.6.0. `docs/PLAN-1.6.0.md` step 0 wanted a Figma file; none exists, so this file replaces that gate and step 2 is done by this change. The five bookkeeping additions are still not started, and nothing here moves them: this was a re-skin only.
 
-This is a re-skin, not a rebuild: every class name, every `data-tab` button, every Premium control, and every route is as it was. The money format `R 8,500.00` is unchanged. Nothing loads from a CDN.
+Every class name, every `data-tab` button, every Premium control, and every route is as it was. The money format `R 8,500.00` is unchanged. Nothing loads from a CDN.
 
 ## Palette
 

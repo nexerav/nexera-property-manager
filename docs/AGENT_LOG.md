@@ -10,7 +10,7 @@ Files: static/css/app.css, static/css/auth.css, templates/login.html, forgot.htm
 
 Verification: every colour pair computed against WCAG 2.1 and all clear AA for normal text; the dimmed Premium text was moved from `#64748b` to `#5f6b7a` after it measured 4.23:1. Suite on Python 3.11 gave 22 passed, 1 skipped, and the known `node` error a pristine checkout also gives. Rendered in headless Chrome against a `DEMO_MODE=1` copy at 1440px and 430px: sign in, overview, money, settings, an invoice, and the Premium notice.
 
-Open items: the owner has to accept or reject the theme. Until then it stays off `main`, and the five bookkeeping additions in the plan are not started.
+Open items: steps 3 to 12 of `docs/PLAN-1.6.0.md`, the five bookkeeping additions, are not started. The theme is accepted and on `main`.
 
 ## 2026-12-05
 

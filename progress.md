@@ -21,7 +21,7 @@ The plan is `docs/PLAN-1.6.0.md`. **Nothing is built, and step 0 is blocked**: 1
 
 The five additions in 1.6.0 are recurring rent and expenses, paid or outstanding on each income and expense row, a saved list of tenants and vendors, a download of the books file from Settings, and a short local history of adds, edits, and deletes. They are free edition. Premium stays locked, and no `v1.6.0` tag is pushed until the owner asks.
 
-A theme for the screens is proposed in `docs/DESIGN-1.6.0.md`: slate and teal, white app bar, one accent. It is applied on branch `release/1.6.0` and is not on `main`. If the owner accepts it, that file is the design source for step 2 and the Figma gate in step 0 drops away. Nothing in the five additions has been started.
+A theme for the screens lives in `docs/DESIGN-1.6.0.md`: slate and teal, white app bar, one accent. The owner accepted it on 2026-12-05 and it is on `main`. It is the design source for step 2, so the Figma gate in step 0 is closed. Step 2 is done; steps 3 to 12 have not started.
 
 ## State at the last update
 
