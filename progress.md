@@ -21,6 +21,8 @@ The plan is `docs/PLAN-1.6.0.md`. **Nothing is built, and step 0 is blocked**: 1
 
 The five additions in 1.6.0 are recurring rent and expenses, paid or outstanding on each income and expense row, a saved list of tenants and vendors, a download of the books file from Settings, and a short local history of adds, edits, and deletes. They are free edition. Premium stays locked, and no `v1.6.0` tag is pushed until the owner asks.
 
+A theme for the screens is proposed in `docs/DESIGN-1.6.0.md`: slate and teal, white app bar, one accent. It is applied on branch `release/1.6.0` and is not on `main`. If the owner accepts it, that file is the design source for step 2 and the Figma gate in step 0 drops away. Nothing in the five additions has been started.
+
 ## State at the last update
 
 - **The workbench is on the home server.** `~/work/nexera-property-manager` on `nexerav` is a clone of `origin/main`, docs only on top of `9d0341c` (1.5.1). The remote is `git@github-pm:nexerav/nexera-property-manager.git`: the `github-pm` host alias uses this repository's own deploy key, `~/.ssh/nexera_pm_github`, added 2026-12-05 with write access. `ssh -T git@github-pm` answers `Hi nexerav/nexera-property-manager!` and a push from `nexerav` works. That key cannot be reused on another repository, and `nexerav_github` stays bound to `nexerav/nexerav.com`. The older clone on the rented server is no longer needed.

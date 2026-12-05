@@ -178,8 +178,8 @@ function renderSummary() {
         data: {
             labels: rows.map((row) => row.name),
             datasets: [
-                { label: "Income", data: rows.map((row) => row.income), backgroundColor: "#48bb78" },
-                { label: "Expenses", data: rows.map((row) => row.expenses), backgroundColor: "#f56565" },
+                { label: "Income", data: rows.map((row) => row.income), backgroundColor: "#0f766e" },
+                { label: "Expenses", data: rows.map((row) => row.expenses), backgroundColor: "#dc2626" },
             ],
         },
         options: {

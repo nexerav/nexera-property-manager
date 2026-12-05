@@ -1,0 +1,127 @@
+/* The standalone pages: sign in, forgot password, reset, desktop setup, desktop
+   reset, and quit. Same slate and teal as static/css/app.css. Keep the two token
+   blocks in step; the contrast figures are in docs/DESIGN-1.6.0.md. */
+:root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #2d3748;
+    --line: #e2e8f0;
+    --line-strong: #cbd5e0;
+    --accent: #0f766e;
+    --accent-dark: #115e59;
+    --red: #b91c1c;
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+* { box-sizing: border-box; }
+
+body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+    padding: 1.5rem;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+}
+
+.box {
+    background: var(--surface);
+    padding: 2rem;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent);
+    box-shadow: var(--shadow);
+    width: 100%;
+    max-width: 360px;
+}
+
+h1 {
+    text-align: center;
+    color: var(--ink);
+    margin: 0 0 1.15rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.org {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin: 0 0 0.4rem;
+}
+
+img { display: block; margin: 0 auto 1rem; max-height: 64px; max-width: 180px; }
+
+p { color: var(--ink); font-size: 0.92rem; line-height: 1.5; }
+
+input {
+    width: 100%;
+    padding: 0.7rem 0.75rem;
+    margin: 0.4rem 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+}
+
+input:focus {
+    outline: 2px solid rgba(15, 118, 110, 0.35);
+    outline-offset: 1px;
+    border-color: var(--accent);
+}
+
+button {
+    width: 100%;
+    padding: 0.7rem;
+    margin-top: 0.4rem;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button:hover { background: var(--accent-dark); }
+
+button:focus-visible {
+    outline: 2px solid rgba(15, 118, 110, 0.45);
+    outline-offset: 2px;
+}
+
+a { color: var(--accent); text-decoration: none; font-weight: 600; }
+a:hover { color: var(--accent-dark); text-decoration: underline; }
+
+.error { color: var(--red); text-align: center; font-weight: 600; }
+
+.reset { text-align: center; margin: 0.9rem 0 0; font-size: 0.9rem; }
+
+.quiet { color: var(--muted); font-size: 0.82rem; text-align: center; }
+
+code {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.1rem 0.35rem;
+    font-size: 0.82rem;
+}
+
+pre {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: 0.6rem 0.7rem;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.78rem;
+}
