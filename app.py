@@ -8,9 +8,10 @@ Self-hosted property books for landlords. Powered by Nexera Ventures.
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, send_file
 from functools import wraps
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from xml.sax.saxutils import escape
+import calendar
 import hmac
 import os
 import json
@@ -171,6 +172,15 @@ ISSUE_TYPES = [
 ]
 MAINT_STATUSES = ["Open", "In progress", "Done"]
 URGENCIES = ["Low", "Medium", "High", "Emergency"]
+# Money is either there or still owed. An older row has no status and behaves as
+# if it were received, or paid.
+INCOME_STATUSES = ["received", "outstanding"]
+EXPENSE_STATUSES = ["paid", "outstanding"]
+CONTACT_ROLES = ["Tenant", "Vendor", "Both"]
+RECURRING_KINDS = ["income", "expense"]
+# The history is short on purpose. It is not an audit log.
+ACTIVITY_LIMIT = 200
+ACTIVITY_SHOWN = 30
 
 
 def login_required(f):
@@ -210,6 +220,14 @@ def new_id():
 def clean(value, limit):
     text = "" if value is None else str(value).strip()
     return text[:limit]
+
+
+def read_flag(value, default=True):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def valid_date(value):
@@ -282,6 +300,9 @@ def seed_data():
         "expenses": [],
         "maintenance": [],
         "invoices": [],
+        "contacts": [],
+        "recurring": [],
+        "activity": [],
         "settings": empty_settings(),
     }
 
@@ -294,6 +315,9 @@ def normalize(data):
     data.setdefault("expenses", [])
     data.setdefault("maintenance", [])
     data.setdefault("invoices", [])
+    data.setdefault("contacts", [])
+    data.setdefault("recurring", [])
+    data.setdefault("activity", [])
     if not isinstance(data.get("settings"), dict):
         data["settings"] = {}
     for key in empty_settings():
@@ -314,12 +338,19 @@ def normalize(data):
         if entry.get("income_type") not in INCOME_TYPES:
             entry["income_type"] = "Rent"
         entry.setdefault("recovery_category", "")
+        # A row written before 1.6.0 has no status and counts as money received.
+        if entry.get("status") not in INCOME_STATUSES:
+            entry["status"] = "received"
+        entry.setdefault("recurring_key", "")
 
     for entry in data["expenses"]:
         entry.setdefault("description", "")
         entry.setdefault("vendor", "")
         entry.setdefault("date", "")
         entry.setdefault("category", "Other")
+        if entry.get("status") not in EXPENSE_STATUSES:
+            entry["status"] = "paid"
+        entry.setdefault("recurring_key", "")
 
     for entry in data["maintenance"]:
         entry.setdefault("description", "")
@@ -346,6 +377,41 @@ def normalize(data):
         invoice.setdefault("line_items", [])
         if invoice.get("status") not in INVOICE_STATUSES:
             invoice["status"] = "Draft"
+
+    for contact in data["contacts"]:
+        contact.setdefault("name", "")
+        contact.setdefault("phone", "")
+        contact.setdefault("email", "")
+        contact.setdefault("notes", "")
+        if contact.get("role") not in CONTACT_ROLES:
+            contact["role"] = "Tenant"
+
+    for rule in data["recurring"]:
+        rule.setdefault("description", "")
+        rule.setdefault("tenant", "")
+        rule.setdefault("vendor", "")
+        rule.setdefault("recovery_category", "")
+        rule.setdefault("start", "")
+        rule.setdefault("end", "")
+        rule.setdefault("property_id", "")
+        rule["active"] = bool(rule.get("active", True))
+        if rule.get("kind") not in RECURRING_KINDS:
+            rule["kind"] = "income"
+        try:
+            day = int(rule.get("day_of_month") or 1)
+        except (TypeError, ValueError):
+            day = 1
+        rule["day_of_month"] = min(max(day, 1), 28)
+        if rule["kind"] == "income" and rule.get("income_type") not in INCOME_TYPES:
+            rule["income_type"] = "Rent"
+        if rule["kind"] == "expense" and not rule.get("category"):
+            rule["category"] = "Other"
+
+    for line in data["activity"]:
+        line.setdefault("at", "")
+        line.setdefault("action", "edit")
+        line.setdefault("area", "")
+        line.setdefault("label", "")
     return data
 
 
@@ -575,6 +641,144 @@ def find_item(items, item_id):
 
 def property_exists(data, property_id):
     return find_item(data["properties"], property_id) is not None
+
+
+def property_name(data, property_id):
+    prop = find_item(data["properties"], property_id)
+    return (prop or {}).get("name") or "Property"
+
+
+def utc_stamp():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def record_activity(data, action, area, label):
+    """Keep a short local history of what changed.
+
+    Never pass a password, a reset token, or a hash in the label.
+    """
+    lines = data.setdefault("activity", [])
+    lines.append({
+        "id": new_id(),
+        "at": utc_stamp(),
+        "action": action,
+        "area": area,
+        "label": clean(label, 160),
+    })
+    if len(lines) > ACTIVITY_LIMIT:
+        del lines[: len(lines) - ACTIVITY_LIMIT]
+
+
+def remember_contact(data, name, role):
+    """Save a typed tenant or vendor name so it can be picked next time.
+
+    The same name saved under the other role becomes Both.
+    """
+    name = clean(name, 120)
+    if not name:
+        return None
+    wanted = name.casefold()
+    for contact in data.get("contacts") or []:
+        if (contact.get("name") or "").strip().casefold() == wanted:
+            if contact.get("role") != role:
+                contact["role"] = "Both"
+            return contact
+    contact = {
+        "id": new_id(),
+        "name": name,
+        "role": role,
+        "phone": "",
+        "email": "",
+        "notes": "",
+    }
+    data.setdefault("contacts", []).append(contact)
+    return contact
+
+
+def recurring_dates(rule, today):
+    """The dates a rule is due for, from its start through today.
+
+    A day_of_month past the end of a short month falls on the last day of that
+    month. A future month is never returned.
+    """
+    start_value = rule.get("start") or ""
+    if not valid_date(start_value):
+        return []
+    start_date = datetime.strptime(start_value, "%Y-%m-%d").date()
+    end_value = rule.get("end") or ""
+    end_date = datetime.strptime(end_value, "%Y-%m-%d").date() if valid_date(end_value) else None
+    day = int(rule.get("day_of_month") or 1)
+    if start_date > today:
+        return []
+    dates = []
+    year, month = start_date.year, start_date.month
+    while (year, month) <= (today.year, today.month):
+        last_day = calendar.monthrange(year, month)[1]
+        when = date(year, month, min(day, last_day))
+        if when >= start_date and when <= today:
+            if end_date is None or when <= end_date:
+                dates.append(when)
+        month += 1
+        if month == 13:
+            month = 1
+            year += 1
+    return dates
+
+
+def apply_recurring(data, today=None):
+    """Create the missing rows for the active rules. Returns how many were added.
+
+    A row remembers its rule and month in recurring_key, so a second load cannot
+    create the same row again.
+    """
+    today = today or datetime.now().date()
+    taken = set()
+    for row in data["income"] + data["expenses"]:
+        key = row.get("recurring_key")
+        if key:
+            taken.add(key)
+    added = 0
+    for rule in data.get("recurring") or []:
+        if not rule.get("active"):
+            continue
+        if not property_exists(data, rule.get("property_id")):
+            continue
+        kind = rule.get("kind")
+        amount = rule.get("amount")
+        if kind not in RECURRING_KINDS or amount in (None, ""):
+            continue
+        for when in recurring_dates(rule, today):
+            key = f"{rule.get('id')}:{when.strftime('%Y-%m')}"
+            if key in taken:
+                continue
+            taken.add(key)
+            if kind == "income":
+                data["income"].append({
+                    "id": new_id(),
+                    "property_id": rule.get("property_id"),
+                    "amount": amount,
+                    "date": when.isoformat(),
+                    "description": rule.get("description") or "Recurring income",
+                    "tenant": rule.get("tenant") or "",
+                    "income_type": rule.get("income_type") or "Rent",
+                    "recovery_category": rule.get("recovery_category") or "",
+                    "status": "outstanding",
+                    "recurring_key": key,
+                })
+            else:
+                data["expenses"].append({
+                    "id": new_id(),
+                    "property_id": rule.get("property_id"),
+                    "amount": amount,
+                    "date": when.isoformat(),
+                    "description": rule.get("description") or "Recurring expense",
+                    "category": rule.get("category") or "Other",
+                    "vendor": rule.get("vendor") or "",
+                    "status": "outstanding",
+                    "recurring_key": key,
+                })
+            added += 1
+    return added
 
 
 def request_period():
@@ -998,11 +1202,19 @@ def logout():
 @login_required
 def dashboard():
     brand = page_brand()
+    # The signed-in dashboard is the only place a recurring rule turns into rows.
+    try:
+        data = load_data()
+        if apply_recurring(data):
+            save_data(data)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        pass
     return render_template(
         "dashboard.html",
         logo=brand["logo"],
         organisation_name=brand["organisation_name"],
         allow_password_change=reset_allowed(),
+        activity_limit=ACTIVITY_SHOWN,
         **brand_context(),
     )
 
@@ -1018,6 +1230,10 @@ def api_options():
         "issue_types": ISSUE_TYPES,
         "maintenance_statuses": MAINT_STATUSES,
         "urgencies": URGENCIES,
+        "income_statuses": INCOME_STATUSES,
+        "expense_statuses": EXPENSE_STATUSES,
+        "contact_roles": CONTACT_ROLES,
+        "recurring_kinds": RECURRING_KINDS,
     })
 
 
@@ -1324,6 +1540,122 @@ def api_expense_item(entry_id):
     entry["vendor"] = clean(body.get("vendor", entry.get("vendor")), 120)
     save_data(data)
     return jsonify(entry)
+
+
+def read_recurring(body, data, existing=None):
+    current = existing or {}
+    kind = body.get("kind", current.get("kind", "income"))
+    if kind not in RECURRING_KINDS:
+        return None, "Choose income or expense"
+    property_id = body.get("property_id") or current.get("property_id")
+    if not property_id or not property_exists(data, property_id):
+        return None, "Choose a property"
+    amount = money(body.get("amount", current.get("amount")))
+    if amount is None:
+        return None, "Amount must be zero or more"
+    raw_day = body.get("day_of_month", current.get("day_of_month", 1))
+    try:
+        day = int(raw_day)
+    except (TypeError, ValueError):
+        return None, "Choose a day of the month"
+    if day < 1 or day > 28:
+        return None, "Choose a day from 1 to 28"
+    start = body.get("start", current.get("start")) or datetime.now().strftime("%Y-%m-%d")
+    if not valid_date(start):
+        return None, "Use a real start date"
+    end = body.get("end", current.get("end")) or ""
+    if end and not valid_date(end):
+        return None, "Use a real end date"
+    if end and end < start:
+        return None, "The end date is before the start date"
+    rule = {
+        "kind": kind,
+        "property_id": property_id,
+        "amount": amount,
+        "day_of_month": day,
+        "start": start,
+        "end": end,
+        "active": read_flag(body.get("active"), current.get("active", True)),
+        "description": clean(body.get("description", current.get("description", "")), 200),
+    }
+    if kind == "income":
+        income_type = body.get("income_type", current.get("income_type", "Rent"))
+        if income_type not in INCOME_TYPES:
+            return None, "Choose an income type"
+        recovery = clean(body.get("recovery_category", current.get("recovery_category", "")), 80)
+        if income_type == "Recovery" and recovery not in RECOVERY_CATEGORIES:
+            return None, "Choose a recovery type"
+        if income_type != "Recovery":
+            recovery = ""
+        rule["income_type"] = income_type
+        rule["recovery_category"] = recovery
+        rule["tenant"] = clean(body.get("tenant", current.get("tenant", "")), 120)
+    else:
+        rule["category"] = clean(body.get("category", current.get("category", "Other")) or "Other", 80)
+        rule["vendor"] = clean(body.get("vendor", current.get("vendor", "")), 120)
+    return rule, None
+
+
+@app.route("/api/recurring", methods=["GET", "POST"])
+@login_required
+@uses_data
+def api_recurring():
+    data = load_data()
+    if request.method == "GET":
+        rows = sorted(
+            data["recurring"],
+            key=lambda rule: (rule.get("start") or "", rule.get("id") or ""),
+            reverse=True,
+        )
+        return jsonify(rows)
+
+    rule, error = read_recurring(payload(), data)
+    if error:
+        return jsonify({"error": error}), 400
+    entry = {"id": new_id(), **rule}
+    data["recurring"].append(entry)
+    record_activity(
+        data,
+        "add",
+        "recurring",
+        f"{rule['kind'].title()} rule, {property_name(data, rule['property_id'])}, {labels.format_zar(rule['amount'])}",
+    )
+    save_data(data)
+    return jsonify(entry), 201
+
+
+@app.route("/api/recurring/<rule_id>", methods=["PUT", "DELETE"])
+@login_required
+@uses_data
+def api_recurring_item(rule_id):
+    data = load_data()
+    rule = find_item(data["recurring"], rule_id)
+    if rule is None:
+        return jsonify({"error": "Recurring rule not found"}), 404
+    if request.method == "DELETE":
+        # Deleting a rule leaves the rows it already created alone.
+        data["recurring"] = [item for item in data["recurring"] if item["id"] != rule_id]
+        record_activity(
+            data,
+            "delete",
+            "recurring",
+            f"Rule, {property_name(data, rule.get('property_id'))}, {labels.format_zar(rule.get('amount') or 0)}",
+        )
+        save_data(data)
+        return jsonify({"message": "Recurring rule deleted"})
+
+    updated, error = read_recurring(payload(), data, rule)
+    if error:
+        return jsonify({"error": error}), 400
+    rule.update(updated)
+    record_activity(
+        data,
+        "edit",
+        "recurring",
+        f"Rule, {property_name(data, rule['property_id'])}, {labels.format_zar(rule['amount'])}",
+    )
+    save_data(data)
+    return jsonify(rule)
 
 
 def read_maintenance(body, existing=None):

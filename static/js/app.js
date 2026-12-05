@@ -19,6 +19,7 @@ const state = {
     properties: [],
     income: [],
     expenses: [],
+    recurring: [],
     maintenance: [],
     invoices: [],
     settings: {},
@@ -26,6 +27,7 @@ const state = {
     incomeEdit: null,
     expenseEdit: null,
     propertyEdit: null,
+    ruleEdit: null,
     maintenanceEdit: null,
     invoiceEdit: null,
 };
@@ -285,6 +287,42 @@ function renderMoney() {
         : `<tr><td colspan="6" class="empty">No income or expenses in this period.</td></tr>`;
 }
 
+function ruleDetail(rule) {
+    const parts = [];
+    if (rule.kind === "income") {
+        parts.push(rule.income_type || "Rent");
+        if (rule.recovery_category) parts.push(rule.recovery_category);
+        if (rule.tenant) parts.push(rule.tenant);
+    } else {
+        parts.push(plainCategory(rule.category || "Other"));
+        if (rule.vendor) parts.push(rule.vendor);
+    }
+    if (rule.description) parts.push(rule.description);
+    if (rule.end) parts.push("Ends " + rule.end);
+    if (!rule.active) parts.push("Paused");
+    return parts.join(" · ");
+}
+
+function renderRecurring() {
+    const body = document.querySelector("#recurring-table tbody");
+    if (!body) return;
+    const rules = state.recurring || [];
+    body.innerHTML = rules.length
+        ? rules.map((rule) => `<tr>
+            <td class="date">${esc(rule.start)}</td>
+            <td>${rule.kind === "income" ? "Income" : "Expense"}</td>
+            <td>${esc(propertyName(rule.property_id))}</td>
+            <td>${esc(ruleDetail(rule))}</td>
+            <td class="num">${money(rule.amount)}</td>
+            <td class="num">${esc(rule.day_of_month)}</td>
+            <td class="row-actions">
+                <button type="button" class="small secondary" data-action="edit-rule" data-id="${esc(rule.id)}">Edit</button>
+                <button type="button" class="small danger" data-action="delete-rule" data-id="${esc(rule.id)}">Delete</button>
+            </td>
+        </tr>`).join("")
+        : `<tr><td colspan="7" class="empty">No recurring rules yet.</td></tr>`;
+}
+
 function statusClass(status) {
     if (status === "Done") return "done";
     if (status === "In progress") return "progress";
@@ -378,6 +416,7 @@ function render() {
     renderSummary();
     renderProperties();
     renderMoney();
+    renderRecurring();
     renderMaintenance();
     renderInvoices();
     renderTenantOptions();
@@ -394,11 +433,12 @@ function maintenanceQuery() {
 async function refresh() {
     const shared = query();
     const invoiceQuery = state.propertyId ? "?property_id=" + encodeURIComponent(state.propertyId) : "";
-    const [summary, properties, income, expenses, maintenance, invoices, settings] = await Promise.all([
+    const [summary, properties, income, expenses, recurring, maintenance, invoices, settings] = await Promise.all([
         api("/api/summary?" + shared),
         api("/api/properties"),
         api("/api/income?" + shared),
         api("/api/expenses?" + shared),
+        api("/api/recurring"),
         api("/api/maintenance?" + maintenanceQuery()),
         api("/api/invoices" + invoiceQuery),
         api("/api/settings"),
@@ -407,6 +447,7 @@ async function refresh() {
     state.properties = properties;
     state.income = income;
     state.expenses = expenses;
+    state.recurring = recurring;
     state.maintenance = maintenance;
     state.invoices = invoices;
     state.settings = settings;
@@ -457,6 +498,7 @@ function resetForm(form, editKey) {
     const submit = form.querySelector('[type="submit"]');
     if (submit && submit.dataset.label) submit.textContent = submit.dataset.label;
     toggleRecovery();
+    toggleRuleKind();
 }
 
 function toggleRecovery() {
@@ -648,10 +690,58 @@ document.getElementById("maint-cancel").addEventListener("click", () => {
     resetForm(document.getElementById("maint-form"), "maintenanceEdit");
 });
 
+const ruleForm = document.getElementById("recurring-form");
+
+function toggleRuleKind() {
+    const kindField = document.getElementById("rule-kind");
+    if (!kindField) return;
+    const income = kindField.value === "income";
+    document.querySelectorAll("[data-rule-income]").forEach((field) => {
+        field.hidden = !income;
+    });
+    document.querySelectorAll("[data-rule-expense]").forEach((field) => {
+        field.hidden = income;
+    });
+}
+
+document.getElementById("rule-kind").addEventListener("change", toggleRuleKind);
+toggleRuleKind();
+
+ruleForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+        await saveForm(ruleForm, "ruleEdit", "/api/recurring", (rule) => "/api/recurring/" + rule.id, (values) => ({
+            kind: values.kind,
+            property_id: values.property_id,
+            amount: values.amount,
+            day_of_month: values.day_of_month,
+            start: values.start,
+            end: values.end,
+            description: values.description,
+            active: values.active === "1",
+            income_type: values.kind === "income" ? values.income_type : "",
+            tenant: values.kind === "income" ? values.tenant : "",
+            category: values.kind === "expense" ? values.category : "",
+            vendor: values.kind === "expense" ? values.vendor : "",
+        }));
+    } catch (error) {
+        notice(error.message, true);
+    }
+});
+
+document.getElementById("rule-cancel").addEventListener("click", () => {
+    resetForm(ruleForm, "ruleEdit");
+});
+
 function assign(form, values) {
     Object.entries(values).forEach(([key, value]) => {
         const field = form.elements.namedItem(key);
-        if (field) field.value = value == null ? "" : value;
+        if (!field) return;
+        if (field.type === "checkbox") {
+            field.checked = Boolean(value);
+            return;
+        }
+        field.value = value == null ? "" : value;
     });
 }
 
@@ -722,6 +812,21 @@ document.body.addEventListener("click", async (event) => {
             const label = action === "delete-income" ? "income" : "expense";
             await api("/api/" + (label === "income" ? "income/" : "expenses/") + id, { method: "DELETE" });
             notice("Deleted.");
+            await refresh();
+            return;
+        }
+        if (action === "edit-rule") {
+            const rule = state.recurring.find((item) => item.id === id);
+            state.ruleEdit = id;
+            assign(ruleForm, rule);
+            toggleRuleKind();
+            setEditFlag(ruleForm, "Editing a recurring rule");
+            showView("money");
+            return;
+        }
+        if (action === "delete-rule") {
+            await api("/api/recurring/" + id, { method: "DELETE" });
+            notice("Rule deleted. The rows it already made stay.");
             await refresh();
             return;
         }

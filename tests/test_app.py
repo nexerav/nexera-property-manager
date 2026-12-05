@@ -1345,6 +1345,93 @@ print("demo-ok")
         self.assertTrue(build_desktop.mac_zip_keeps_shortcuts(archive))
 
 
+    def test_old_file_gains_the_new_keys_in_memory_only(self):
+        original = {
+            "properties": [{"id": "p1", "name": "Unit A", "address": "", "kind": "Residential", "monthly_rent": 8000}],
+            "income": [{
+                "id": "i1",
+                "property_id": "p1",
+                "amount": 8000,
+                "date": "2026-10-01",
+                "income_type": "Rent",
+                "tenant": "A. Tenant",
+                "description": "",
+                "recovery_category": "",
+            }],
+            "expenses": [],
+            "maintenance": [],
+            "invoices": [],
+        }
+        raw = json.dumps(original, indent=2)
+        with open(DATA_FILE, "w") as handle:
+            handle.write(raw)
+        data = pm.load_data()
+        self.assertEqual(data["contacts"], [])
+        self.assertEqual(data["recurring"], [])
+        self.assertEqual(data["activity"], [])
+        self.assertEqual(data["income"][0]["status"], "received")
+        summary = self.client.get("/api/summary?period=all").get_json()
+        self.assertEqual(summary["income"], 8000.0)
+        # Reading the books still does not rewrite them.
+        with open(DATA_FILE) as handle:
+            self.assertEqual(handle.read(), raw)
+
+    def test_recurring_rule_adds_one_row_per_month_and_not_twice(self):
+        prop = self.add_property()
+        created = self.client.post("/api/recurring", json={
+            "kind": "income",
+            "property_id": prop["id"],
+            "amount": 8500,
+            "day_of_month": 1,
+            "start": "2026-08-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+            "description": "Monthly rent",
+        })
+        self.assertEqual(created.status_code, 201)
+        rule = created.get_json()
+        self.assertTrue(rule["active"])
+        self.assertEqual(self.client.get("/api/recurring").get_json()[0]["id"], rule["id"])
+
+        # The dashboard is what turns a rule into rows. Today is 2026-10-30.
+        self.assertEqual(self.client.get("/").status_code, 200)
+        with open(DATA_FILE) as handle:
+            data = json.load(handle)
+        rows = [row for row in data["income"] if row.get("recurring_key")]
+        self.assertEqual({row["date"] for row in rows}, {"2026-08-01", "2026-09-01", "2026-10-01"})
+        self.assertTrue(all(row["status"] == "outstanding" for row in rows))
+        self.assertTrue(all(row["recurring_key"].startswith(rule["id"]) for row in rows))
+
+        # A second load must not create the same month again.
+        self.assertEqual(self.client.get("/").status_code, 200)
+        with open(DATA_FILE) as handle:
+            again = json.load(handle)
+        self.assertEqual(len([row for row in again["income"] if row.get("recurring_key")]), 3)
+
+        # Deleting the rule leaves the rows it already made.
+        self.assertEqual(self.client.delete("/api/recurring/" + rule["id"]).status_code, 200)
+        with open(DATA_FILE) as handle:
+            after = json.load(handle)
+        self.assertEqual(after["recurring"], [])
+        self.assertEqual(len([row for row in after["income"] if row.get("recurring_key")]), 3)
+
+    def test_recurring_rule_never_creates_a_future_month(self):
+        prop = self.add_property()
+        created = self.client.post("/api/recurring", json={
+            "kind": "expense",
+            "property_id": prop["id"],
+            "amount": 900,
+            "day_of_month": 2,
+            "start": "2026-11-01",
+            "category": "Managing agent fees",
+        })
+        self.assertEqual(created.status_code, 201)
+        self.client.get("/")
+        with open(DATA_FILE) as handle:
+            data = json.load(handle)
+        self.assertEqual([row for row in data["expenses"] if row.get("recurring_key")], [])
+
+
 def has_text(values, snippet):
     return any(snippet in str(value) for value in values)
 

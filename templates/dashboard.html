@@ -228,6 +228,64 @@
                     </table>
                 </div>
             </div>
+            <div class="section">
+                <div class="section-head">
+                    <div>
+                        <h2>Recurring rent and expenses</h2>
+                        <p class="hint">A rule is not a transaction. When this page opens, Nexera adds any month that is missing up to today, as outstanding. Nothing is created for a future month. Deleting a rule leaves the rows it already made.</p>
+                    </div>
+                </div>
+                <form id="recurring-form">
+                    <p class="edit-flag" hidden></p>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="rule-kind">Kind</label>
+                            <select id="rule-kind" name="kind">
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                        </div>
+                        <div class="field"><label for="rule-property">Property</label><select id="rule-property" name="property_id" data-properties required></select></div>
+                        <div class="field"><label for="rule-amount">Amount (R)</label><input id="rule-amount" name="amount" type="number" min="0" step="0.01" required></div>
+                        <div class="field"><label for="rule-day">Day of the month</label><input id="rule-day" name="day_of_month" type="number" min="1" max="28" step="1" value="1" required></div>
+                        <div class="field"><label for="rule-start">Start</label><input id="rule-start" name="start" type="date" required></div>
+                        <div class="field"><label for="rule-end">End (optional)</label><input id="rule-end" name="end" type="date"></div>
+                        <div class="field" data-rule-income>
+                            <label for="rule-type">Income type</label>
+                            <select id="rule-type" name="income_type">
+                                <option>Rent</option>
+                                <option>Recovery</option>
+                                <option>Other</option>
+                            </select>
+                        </div>
+                        <div class="field" data-rule-income><label for="rule-tenant">Tenant</label><input id="rule-tenant" name="tenant" maxlength="120" placeholder="Optional"></div>
+                        <div class="field" data-rule-expense hidden>
+                            <label for="rule-category">Category</label>
+                            <select id="rule-category" name="category">
+                                {% for name, help in expense_choices %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="field" data-rule-expense hidden><label for="rule-vendor">Vendor</label><input id="rule-vendor" name="vendor" maxlength="120" placeholder="Optional"></div>
+                        <div class="field grow"><label for="rule-desc">Description</label><input id="rule-desc" name="description" maxlength="200" placeholder="Monthly rent"></div>
+                        <div class="field">
+                            <label for="rule-active">Active</label>
+                            <input id="rule-active" name="active" type="checkbox" value="1" checked>
+                        </div>
+                    </div>
+                    <div class="actions-row" style="margin-top:0.8rem;">
+                        <button type="submit" data-label="Add rule">Add rule</button>
+                        <button type="button" class="secondary" id="rule-cancel" data-cancel hidden>Cancel</button>
+                    </div>
+                </form>
+                <div class="table-wrap" style="margin-top:0.9rem;">
+                    <table id="recurring-table">
+                        <thead>
+                            <tr><th class="date">Start</th><th>Kind</th><th>Property</th><th>Details</th><th class="num">Amount</th><th class="num">Day</th><th></th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
         </section>
 
         <section data-view="maintenance" hidden>
