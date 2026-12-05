@@ -10,7 +10,7 @@ Files: app.py, exports.py, demo_data.py, version.py, CHANGELOG.md, README.md, AG
 
 Verification: `python3 -m unittest tests.test_app -v` grew from 24 tests to 34; the only error is the `node` binary the demo image lacks, which a pristine `9d0341c` also gives. Rendered the changed screens in headless Chrome against a `DEMO_MODE=1` copy.
 
-Open items: the branch is not merged. No `v1.6.0` tag, no desktop release, and no demo rebuild until the owner asks.
+Open items: 1.6.0 is merged to `main` and pushed. Still open: no `v1.6.0` tag, no desktop release, and no demo rebuild, until the owner asks. The `nexera_github` deploy key stays bound to `nexerav/nexerav.com`; this repository uses `~/.ssh/nexera_pm_github` through the `github-pm` alias.
 
 ## 2026-12-05 later
 
