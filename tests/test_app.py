@@ -1465,6 +1465,57 @@ print("demo-ok")
         with open(DATA_FILE) as handle:
             self.assertEqual(handle.read(), raw)
 
+    def test_typed_names_become_contacts(self):
+        prop = self.add_property()
+        self.assertEqual(self.client.get("/api/contacts").get_json(), [])
+
+        income = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        self.assertEqual(income.status_code, 201)
+        contacts = self.client.get("/api/contacts").get_json()
+        self.assertEqual(len(contacts), 1)
+        self.assertEqual(contacts[0]["name"], "A. Tenant")
+        self.assertEqual(contacts[0]["role"], "Tenant")
+
+        # The same name on an expense makes one contact, with both roles.
+        expense = self.client.post("/api/expenses", json={
+            "property_id": prop["id"],
+            "amount": 300,
+            "date": "2026-10-02",
+            "category": "Repairs",
+            "vendor": "A. Tenant",
+        })
+        self.assertEqual(expense.status_code, 201)
+        contacts = self.client.get("/api/contacts").get_json()
+        self.assertEqual(len(contacts), 1)
+        self.assertEqual(contacts[0]["role"], "Both")
+
+        added = self.client.post("/api/contacts", json={
+            "name": "B. Vendor",
+            "role": "Vendor",
+            "phone": "021 000 0000",
+            "email": "vendor@example.test",
+        })
+        self.assertEqual(added.status_code, 201)
+        saved = added.get_json()
+        self.assertEqual(saved["phone"], "021 000 0000")
+
+        edited = self.client.put("/api/contacts/" + saved["id"], json={"role": "Both", "notes": "Prefers email"})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(edited.get_json()["role"], "Both")
+
+        self.assertEqual(self.client.delete("/api/contacts/" + saved["id"]).status_code, 200)
+        remaining = self.client.get("/api/contacts").get_json()
+        self.assertEqual([row["name"] for row in remaining], ["A. Tenant"])
+        # Deleting a contact never deletes a record.
+        self.assertEqual(len(self.client.get("/api/income?period=all").get_json()), 1)
+        self.assertEqual(len(self.client.get("/api/expenses?period=all").get_json()), 1)
+
     def test_recurring_rule_adds_one_row_per_month_and_not_twice(self):
         prop = self.add_property()
         created = self.client.post("/api/recurring", json={

@@ -1454,6 +1454,13 @@ def api_income():
         "status": status,
     }
     data["income"].append(entry)
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(
+        data,
+        "add",
+        "income",
+        f"{entry['income_type']}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry), 201
 
@@ -1499,6 +1506,13 @@ def api_income_item(entry_id):
     entry["income_type"] = income_type
     entry["recovery_category"] = recovery
     entry["status"] = status
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(
+        data,
+        "edit",
+        "income",
+        f"{entry['income_type']}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry)
 
@@ -1540,6 +1554,13 @@ def api_expenses():
         "status": status,
     }
     data["expenses"].append(entry)
+    remember_contact(data, entry["vendor"], "Vendor")
+    record_activity(
+        data,
+        "add",
+        "expenses",
+        f"{labels.category_label(entry['category'])}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry), 201
 
@@ -1584,8 +1605,78 @@ def api_expense_item(entry_id):
     entry["category"] = category
     entry["vendor"] = clean(body.get("vendor", entry.get("vendor")), 120)
     entry["status"] = status
+    remember_contact(data, entry["vendor"], "Vendor")
+    record_activity(
+        data,
+        "edit",
+        "expenses",
+        f"{labels.category_label(entry['category'])}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry)
+
+
+def read_contact(body, existing=None):
+    current = existing or {}
+    name = clean(body.get("name", current.get("name", "")), 120)
+    if not name:
+        return None, "Enter a name"
+    role = body.get("role", current.get("role", "Tenant"))
+    if role not in CONTACT_ROLES:
+        return None, "Choose tenant, vendor, or both"
+    return {
+        "name": name,
+        "role": role,
+        "phone": clean(body.get("phone", current.get("phone", "")), 40),
+        "email": clean(body.get("email", current.get("email", "")), 120),
+        "notes": clean(body.get("notes", current.get("notes", "")), 500),
+    }, None
+
+
+@app.route("/api/contacts", methods=["GET", "POST"])
+@login_required
+@uses_data
+def api_contacts():
+    data = load_data()
+    if request.method == "GET":
+        rows = sorted(
+            data["contacts"],
+            key=lambda contact: ((contact.get("name") or "").casefold(), contact.get("id") or ""),
+        )
+        return jsonify(rows)
+
+    fields, error = read_contact(payload())
+    if error:
+        return jsonify({"error": error}), 400
+    entry = {"id": new_id(), **fields}
+    data["contacts"].append(entry)
+    record_activity(data, "add", "contacts", f"{entry['role']}, {entry['name']}")
+    save_data(data)
+    return jsonify(entry), 201
+
+
+@app.route("/api/contacts/<contact_id>", methods=["PUT", "DELETE"])
+@login_required
+@uses_data
+def api_contact_item(contact_id):
+    data = load_data()
+    contact = find_item(data["contacts"], contact_id)
+    if contact is None:
+        return jsonify({"error": "Contact not found"}), 404
+    if request.method == "DELETE":
+        # Deleting a contact never touches income, expenses, or invoices.
+        data["contacts"] = [item for item in data["contacts"] if item["id"] != contact_id]
+        record_activity(data, "delete", "contacts", contact.get("name") or "Contact")
+        save_data(data)
+        return jsonify({"message": "Contact deleted"})
+
+    fields, error = read_contact(payload(), contact)
+    if error:
+        return jsonify({"error": error}), 400
+    contact.update(fields)
+    record_activity(data, "edit", "contacts", f"{contact['role']}, {contact['name']}")
+    save_data(data)
+    return jsonify(contact)
 
 
 def read_recurring(body, data, existing=None):
@@ -1927,6 +2018,8 @@ def api_invoices():
         return jsonify({"error": error}), 400
     entry = {"id": new_id(), "number": next_invoice_number(data), **fields}
     data["invoices"].append(entry)
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(data, "add", "invoices", f"{entry['number']}, {entry['tenant']}, {labels.format_zar(entry['total'])}")
     save_data(data)
     return jsonify(entry), 201
 
@@ -1949,6 +2042,8 @@ def api_invoice_item(invoice_id):
     number = entry.get("number")
     entry.clear()
     entry.update({"id": invoice_id, "number": number, **fields})
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(data, "edit", "invoices", f"{number}, {entry['tenant']}, {labels.format_zar(entry['total'])}")
     save_data(data)
     return jsonify(entry)
 

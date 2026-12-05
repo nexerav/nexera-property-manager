@@ -20,6 +20,7 @@ const state = {
     income: [],
     expenses: [],
     recurring: [],
+    contacts: [],
     maintenance: [],
     invoices: [],
     settings: {},
@@ -28,6 +29,7 @@ const state = {
     expenseEdit: null,
     propertyEdit: null,
     ruleEdit: null,
+    contactEdit: null,
     maintenanceEdit: null,
     invoiceEdit: null,
 };
@@ -338,6 +340,35 @@ function renderRecurring() {
         : `<tr><td colspan="7" class="empty">No recurring rules yet.</td></tr>`;
 }
 
+function renderContacts() {
+    const body = document.querySelector("#contact-table tbody");
+    if (!body) return;
+    const contacts = state.contacts || [];
+    body.innerHTML = contacts.length
+        ? contacts.map((contact) => `<tr>
+            <td>${esc(contact.name)}</td>
+            <td>${esc(contact.role)}</td>
+            <td>${esc(contact.phone)}</td>
+            <td>${esc(contact.email)}</td>
+            <td>${esc(contact.notes)}</td>
+            <td class="row-actions">
+                <button type="button" class="small secondary" data-action="edit-contact" data-id="${esc(contact.id)}">Edit</button>
+                <button type="button" class="small danger" data-action="delete-contact" data-id="${esc(contact.id)}">Delete</button>
+            </td>
+        </tr>`).join("")
+        : `<tr><td colspan="6" class="empty">No saved names yet. A tenant or a vendor typed on a record is saved here by itself.</td></tr>`;
+    const names = (wanted) => contacts
+        .filter((contact) => contact.role === wanted || contact.role === "Both")
+        .map((contact) => contact.name);
+    const fill = (id, values) => {
+        const list = document.getElementById(id);
+        if (!list) return;
+        list.innerHTML = values.map((value) => `<option value="${esc(value)}"></option>`).join("");
+    };
+    fill("tenant-names", names("Tenant"));
+    fill("vendor-names", names("Vendor"));
+}
+
 function statusClass(status) {
     if (status === "Done") return "done";
     if (status === "In progress") return "progress";
@@ -432,6 +463,7 @@ function render() {
     renderProperties();
     renderMoney();
     renderRecurring();
+    renderContacts();
     renderMaintenance();
     renderInvoices();
     renderTenantOptions();
@@ -448,12 +480,13 @@ function maintenanceQuery() {
 async function refresh() {
     const shared = query();
     const invoiceQuery = state.propertyId ? "?property_id=" + encodeURIComponent(state.propertyId) : "";
-    const [summary, properties, income, expenses, recurring, maintenance, invoices, settings] = await Promise.all([
+    const [summary, properties, income, expenses, recurring, contacts, maintenance, invoices, settings] = await Promise.all([
         api("/api/summary?" + shared),
         api("/api/properties"),
         api("/api/income?" + shared),
         api("/api/expenses?" + shared),
         api("/api/recurring"),
+        api("/api/contacts"),
         api("/api/maintenance?" + maintenanceQuery()),
         api("/api/invoices" + invoiceQuery),
         api("/api/settings"),
@@ -463,6 +496,7 @@ async function refresh() {
     state.income = income;
     state.expenses = expenses;
     state.recurring = recurring;
+    state.contacts = contacts;
     state.maintenance = maintenance;
     state.invoices = invoices;
     state.settings = settings;
@@ -750,6 +784,27 @@ document.getElementById("rule-cancel").addEventListener("click", () => {
     resetForm(ruleForm, "ruleEdit");
 });
 
+const contactForm = document.getElementById("contact-form");
+
+contactForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+        await saveForm(contactForm, "contactEdit", "/api/contacts", (contact) => "/api/contacts/" + contact.id, (values) => ({
+            name: values.name,
+            role: values.role,
+            phone: values.phone,
+            email: values.email,
+            notes: values.notes,
+        }));
+    } catch (error) {
+        notice(error.message, true);
+    }
+});
+
+document.getElementById("contact-cancel").addEventListener("click", () => {
+    resetForm(contactForm, "contactEdit");
+});
+
 function assign(form, values) {
     Object.entries(values).forEach(([key, value]) => {
         const field = form.elements.namedItem(key);
@@ -844,6 +899,20 @@ document.body.addEventListener("click", async (event) => {
         if (action === "delete-rule") {
             await api("/api/recurring/" + id, { method: "DELETE" });
             notice("Rule deleted. The rows it already made stay.");
+            await refresh();
+            return;
+        }
+        if (action === "edit-contact") {
+            const contact = state.contacts.find((item) => item.id === id);
+            state.contactEdit = id;
+            assign(contactForm, contact);
+            setEditFlag(contactForm, "Editing " + contact.name);
+            showView("settings");
+            return;
+        }
+        if (action === "delete-contact") {
+            await api("/api/contacts/" + id, { method: "DELETE" });
+            notice("Contact deleted. The records that name it stay.");
             await refresh();
             return;
         }
