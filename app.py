@@ -1257,6 +1257,16 @@ def api_summary():
     total_expenses = round(sum(row["amount"] for row in expense_rows), 2)
     rent = round(sum(row["amount"] for row in income_rows if row.get("income_type") == "Rent"), 2)
     other_income = round(total_income - rent, 2)
+    # Outstanding money stays inside every existing total. These are extra
+    # figures beside it, not a filter on it.
+    income_outstanding = round(sum(
+        row["amount"] for row in income_rows if row.get("status") == "outstanding"
+    ), 2)
+    expenses_outstanding = round(sum(
+        row["amount"] for row in expense_rows if row.get("status") == "outstanding"
+    ), 2)
+    income_received = round(total_income - income_outstanding, 2)
+    expenses_paid = round(total_expenses - expenses_outstanding, 2)
 
     by_property = []
     for prop in data["properties"]:
@@ -1291,9 +1301,13 @@ def api_summary():
     ]
     return jsonify({
         "income": total_income,
+        "income_received": income_received,
+        "income_outstanding": income_outstanding,
         "rent": rent,
         "other_income": other_income,
         "expenses": total_expenses,
+        "expenses_paid": expenses_paid,
+        "expenses_outstanding": expenses_outstanding,
         "net": round(total_income - total_expenses, 2),
         "properties": len(properties),
         "open_maintenance": len(open_jobs),
@@ -1428,12 +1442,16 @@ def api_income():
     recovery, recovery_error = read_recovery(body, income_type)
     if recovery_error:
         return jsonify({"error": recovery_error}), 400
+    status = body.get("status") or "received"
+    if status not in INCOME_STATUSES:
+        return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
     entry = {
         "id": new_id(),
         **fields,
         "tenant": clean(body.get("tenant"), 120),
         "income_type": income_type,
         "recovery_category": recovery,
+        "status": status,
     }
     data["income"].append(entry)
     save_data(data)
@@ -1454,6 +1472,14 @@ def api_income_item(entry_id):
         return jsonify({"message": "Income deleted"})
 
     body = payload()
+    # Marking money received from the table sends only the new status.
+    if set(body.keys()) == {"status"}:
+        if body.get("status") not in INCOME_STATUSES:
+            return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
+        entry["status"] = body["status"]
+        save_data(data)
+        return jsonify(entry)
+
     fields, error = read_transaction(body, entry)
     if error:
         return jsonify({"error": error}), 400
@@ -1465,10 +1491,14 @@ def api_income_item(entry_id):
     recovery, recovery_error = read_recovery(body, income_type)
     if recovery_error:
         return jsonify({"error": recovery_error}), 400
+    status = body.get("status", entry.get("status"))
+    if status not in INCOME_STATUSES:
+        return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
     entry.update(fields)
     entry["tenant"] = clean(body.get("tenant", entry.get("tenant")), 120)
     entry["income_type"] = income_type
     entry["recovery_category"] = recovery
+    entry["status"] = status
     save_data(data)
     return jsonify(entry)
 
@@ -1499,11 +1529,15 @@ def api_expenses():
     category = clean(body.get("category") or "Other", 80)
     if not category:
         return jsonify({"error": "Choose a category"}), 400
+    status = body.get("status") or "paid"
+    if status not in EXPENSE_STATUSES:
+        return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
     entry = {
         "id": new_id(),
         **fields,
         "category": category,
         "vendor": clean(body.get("vendor"), 120),
+        "status": status,
     }
     data["expenses"].append(entry)
     save_data(data)
@@ -1527,6 +1561,14 @@ def api_expense_item(entry_id):
         return jsonify({"message": "Expense deleted"})
 
     body = payload()
+    # Marking a bill paid from the table sends only the new status.
+    if set(body.keys()) == {"status"}:
+        if body.get("status") not in EXPENSE_STATUSES:
+            return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
+        entry["status"] = body["status"]
+        save_data(data)
+        return jsonify(entry)
+
     fields, error = read_transaction(body, entry)
     if error:
         return jsonify({"error": error}), 400
@@ -1535,9 +1577,13 @@ def api_expense_item(entry_id):
     category = clean(body.get("category", entry.get("category")), 80)
     if not category:
         return jsonify({"error": "Choose a category"}), 400
+    status = body.get("status", entry.get("status"))
+    if status not in EXPENSE_STATUSES:
+        return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
     entry.update(fields)
     entry["category"] = category
     entry["vendor"] = clean(body.get("vendor", entry.get("vendor")), 120)
+    entry["status"] = status
     save_data(data)
     return jsonify(entry)
 
@@ -1785,6 +1831,7 @@ def api_maintenance_expense(entry_id):
         "category": "Repairs",
         "description": clean(entry.get("description") or "Maintenance", 500),
         "vendor": entry.get("vendor") or "",
+        "status": "paid",
     }
     data["expenses"].append(expense)
     entry["expense_id"] = expense["id"]

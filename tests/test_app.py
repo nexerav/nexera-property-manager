@@ -1345,6 +1345,95 @@ print("demo-ok")
         self.assertTrue(build_desktop.mac_zip_keeps_shortcuts(archive))
 
 
+    def test_outstanding_money_stays_inside_the_totals(self):
+        prop = self.add_property()
+        received = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8000,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "status": "received",
+        })
+        self.assertEqual(received.status_code, 201)
+        outstanding = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 2000,
+            "date": "2026-10-02",
+            "income_type": "Rent",
+            "status": "outstanding",
+        })
+        self.assertEqual(outstanding.status_code, 201)
+        unpaid = self.client.post("/api/expenses", json={
+            "property_id": prop["id"],
+            "amount": 500,
+            "date": "2026-10-03",
+            "category": "Repairs",
+            "status": "outstanding",
+        })
+        self.assertEqual(unpaid.status_code, 201)
+
+        bad = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 10,
+            "date": "2026-10-04",
+            "income_type": "Rent",
+            "status": "maybe",
+        })
+        self.assertEqual(bad.status_code, 400)
+
+        summary = self.client.get("/api/summary?period=all").get_json()
+        # The old totals still hold every row.
+        self.assertEqual(summary["income"], 10000.0)
+        self.assertEqual(summary["expenses"], 500.0)
+        self.assertEqual(summary["net"], 9500.0)
+        # The new figures sit beside them.
+        self.assertEqual(summary["income_received"], 8000.0)
+        self.assertEqual(summary["income_outstanding"], 2000.0)
+        self.assertEqual(summary["expenses_paid"], 0.0)
+        self.assertEqual(summary["expenses_outstanding"], 500.0)
+
+        # Marking it received from the table sends only the status.
+        marked = self.client.put(
+            "/api/income/" + outstanding.get_json()["id"],
+            json={"status": "received"},
+        )
+        self.assertEqual(marked.status_code, 200)
+        after = self.client.get("/api/summary?period=all").get_json()
+        self.assertEqual(after["income"], 10000.0)
+        self.assertEqual(after["income_outstanding"], 0.0)
+        self.assertEqual(after["income_received"], 10000.0)
+
+        rejected = self.client.put(
+            "/api/income/" + outstanding.get_json()["id"],
+            json={"status": "settled"},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+    def test_exports_show_the_status_column(self):
+        prop = self.add_property()
+        created = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+            "status": "outstanding",
+        })
+        self.assertEqual(created.status_code, 201)
+
+        book = load_workbook(io.BytesIO(self.client.get("/export/transactions.xlsx?period=all").data))
+        sheet = book["Transactions"]
+        values = [str(cell.value) for row in sheet.iter_rows() for cell in row if cell.value is not None]
+        self.assertIn("Status", values)
+        self.assertIn("Outstanding", values)
+
+        statement = pdf_bytes(self.client.get("/export/transactions.pdf?period=all").data)
+        self.assertIn(b"Status", statement)
+        self.assertIn(b"Outstanding", statement)
+
+        rent_roll = pdf_bytes(self.client.get("/export/rent-roll.pdf?period=all").data)
+        self.assertIn(b"Outstanding", rent_roll)
+
     def test_old_file_gains_the_new_keys_in_memory_only(self):
         original = {
             "properties": [{"id": "p1", "name": "Unit A", "address": "", "kind": "Residential", "monthly_rent": 8000}],

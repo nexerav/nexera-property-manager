@@ -156,9 +156,9 @@ function renderSummary() {
     const data = state.summary || {};
     const net = Number(data.net) || 0;
     document.getElementById("summary-cards").innerHTML = `
-        <div class="card"><h3>Income</h3><div class="value">${money(data.income)}</div><div class="hint">Rent ${money(data.rent)} · Other ${money(data.other_income)}</div></div>
-        <div class="card"><h3>Expenses</h3><div class="value">${money(data.expenses)}</div><div class="hint">Cash paid in this period</div></div>
-        <div class="card"><h3>Net</h3><div class="value ${net < 0 ? "negative" : "positive"}">${money(net)}</div><div class="hint">Income minus expenses</div></div>
+        <div class="card"><h3>Income</h3><div class="value">${money(data.income)}</div><div class="hint">Rent ${money(data.rent)} · Other ${money(data.other_income)}</div><div class="hint">Received ${money(data.income_received)} · Outstanding ${money(data.income_outstanding)}</div></div>
+        <div class="card"><h3>Expenses</h3><div class="value">${money(data.expenses)}</div><div class="hint">Paid ${money(data.expenses_paid)} · Outstanding ${money(data.expenses_outstanding)}</div></div>
+        <div class="card"><h3>Net</h3><div class="value ${net < 0 ? "negative" : "positive"}">${money(net)}</div><div class="hint">Income minus expenses, outstanding included</div></div>
         <div class="card"><h3>Properties</h3><div class="value">${data.properties || 0}</div></div>
         <div class="card"><h3>Open maintenance</h3><div class="value">${data.open_maintenance || 0}</div><div class="hint">Not limited to the period</div></div>
     `;
@@ -266,6 +266,20 @@ function detailText(entry, kind) {
     return parts.join(" · ");
 }
 
+function moneyStatusOptions(kind) {
+    return kind === "income"
+        ? [["received", "Received"], ["outstanding", "Outstanding"]]
+        : [["paid", "Paid"], ["outstanding", "Outstanding"]];
+}
+
+function statusSelect(entry) {
+    const current = entry.status || (entry.kind === "income" ? "received" : "paid");
+    const options = moneyStatusOptions(entry.kind)
+        .map(([value, label]) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`)
+        .join("");
+    return `<select class="status-select" data-action="money-status" data-kind="${entry.kind}" data-id="${esc(entry.id)}" aria-label="Status">${options}</select>`;
+}
+
 function renderMoney() {
     const rows = [
         ...state.income.map((entry) => ({ ...entry, kind: "income" })),
@@ -278,13 +292,14 @@ function renderMoney() {
             <td>${esc(propertyName(entry.property_id))}</td>
             <td>${entry.kind === "income" ? "Income" : "Expense"}</td>
             <td>${esc(detailText(entry, entry.kind))}</td>
+            <td>${statusSelect(entry)}</td>
             <td class="num">${money(entry.amount)}</td>
             <td class="row-actions">
                 <button type="button" class="small secondary" data-action="edit-${entry.kind}" data-id="${esc(entry.id)}">Edit</button>
                 <button type="button" class="small danger" data-action="delete-${entry.kind}" data-id="${esc(entry.id)}">Delete</button>
             </td>
         </tr>`).join("")
-        : `<tr><td colspan="6" class="empty">No income or expenses in this period.</td></tr>`;
+        : `<tr><td colspan="7" class="empty">No income or expenses in this period.</td></tr>`;
 }
 
 function ruleDetail(rule) {
@@ -610,6 +625,7 @@ document.getElementById("income-form").addEventListener("submit", async (event) 
             recovery_category: values.income_type === "Recovery" ? values.recovery_category : "",
             tenant: values.tenant,
             description: values.description,
+            status: values.status || "received",
         }));
     } catch (error) {
         notice(error.message, true);
@@ -638,6 +654,7 @@ document.getElementById("expense-form").addEventListener("submit", async (event)
                 category,
                 vendor: values.vendor,
                 description: values.description,
+                status: values.status || "paid",
             }),
         });
         resetForm(event.target, "expenseEdit");
@@ -876,6 +893,22 @@ document.body.addEventListener("click", async (event) => {
 });
 
 document.body.addEventListener("change", async (event) => {
+    const moneySelect = event.target.closest('select[data-action="money-status"]');
+    if (moneySelect) {
+        const kind = moneySelect.dataset.kind === "income" ? "income" : "expenses";
+        try {
+            await api("/api/" + kind + "/" + moneySelect.dataset.id, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: moneySelect.value }),
+            });
+            notice("Status updated.");
+            await refresh();
+        } catch (error) {
+            notice(error.message, true);
+        }
+        return;
+    }
     const select = event.target.closest('select[data-action="status"]');
     if (!select) return;
     try {

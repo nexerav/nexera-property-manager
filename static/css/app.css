@@ -226,6 +226,13 @@ a.waitlist:hover { background: var(--accent-dark); }
 
 td.date, th.date { white-space: nowrap; }
 
+.status-select {
+    width: auto;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.85rem;
+    border-radius: 6px;
+}
+
 .row-actions .danger { margin-left: 0.85rem; }
 
 /* In a table, Delete is quiet until it is pressed. The first press arms it, the
