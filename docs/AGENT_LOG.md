@@ -2,7 +2,7 @@
 
 ## 2026-12-05
 
-What changed: Wrote the 1.6.0 plan into `docs/PLAN-1.6.0.md`, word for word as it was drafted, with a status header that says it is not started and blocked at step 0 because no Figma file is named. Pointed `progress.md` and `AGENTS.md` at it, so the next session finds the plan in the two files it reads first. Corrected the machine facts those files still had from 2026-11-26: the workbench is on `nexerav`, the remote is the `github-nexerav` SSH alias, `/opt/nexera-demo/app` also carries the guessed theme, and a push from `nexerav` is refused because every key there is a deploy key for another repository.
+What changed: Wrote the 1.6.0 plan into `docs/PLAN-1.6.0.md`, word for word as it was drafted, with a status header that says it is not started and blocked at step 0 because no Figma file is named. Pointed `progress.md` and `AGENTS.md` at it, so the next session finds the plan in the two files it reads first. Corrected the machine facts those files still had from 2026-11-26: the workbench is on `nexerav`, `origin` is the `github-pm` alias with this repository's own deploy key, `/opt/nexera-demo/app` also carries the guessed theme, and the test command that works on `nexerav` is the one inside the `nexera-demo-demo` image.
 
 Why: The 1.6.0 plan existed only in a Grok session whose working directory was `/opt/nexera-demo/app`, so a new session reading `progress.md` and `AGENTS.md` had no idea 1.6.0 existed.
 
@@ -10,7 +10,7 @@ Files: docs/PLAN-1.6.0.md, progress.md, AGENTS.md, docs/AGENT_LOG.md.
 
 Verification: `grep -rn 'PLAN-1.6.0'` reaches the plan from `progress.md` and `AGENTS.md`. Docs only, so the suite can only come out unchanged: `nexerav` has no pip, venv, or Flask, so it ran in the existing `nexera-demo-demo` image on Python 3.11 and gave 22 passed, 1 skipped, and 1 error for the `node` binary that image lacks. A pristine copy of `9d0341c` gave the same 22, 1, 1. No live directory touched, no tag, no demo rebuild.
 
-Open items: A push key on `nexerav`. `git push` first returned `denied to deploy key` for the existing keys, and adding `nexerav_github.pub` here answers "key already in use", because a GitHub deploy key serves one repository only. A dedicated key, `~/.ssh/nexera_pm_github`, now exists with the `github-pm` host alias, and `origin` uses it. It still has to be added under Settings, Deploy keys, with write access. Until then the commit stays local and `ssh -T git@github-pm` says `Permission denied (publickey)`.
+Open items: none on the push path. The dedicated key `~/.ssh/nexera_pm_github` was added 2026-12-05 with write access, `ssh -T git@github-pm` answers `Hi nexerav/nexera-property-manager!`, and `492ce79` pushed to `main`. Before that, `git push` returned `denied to deploy key` for the older keys, and adding `nexerav_github.pub` here answered "key already in use", because a GitHub deploy key serves one repository only.
 
 Step 0 still needs the Figma URL, file key, and the seven frame node ids. No design exists yet, so a design has to be drawn in the Nexera Ventures team (`team::1699145933344454022`) or the owner names the file. Steps 2 to 12 wait on that.
 

@@ -14,9 +14,9 @@ The machine that stays is the home server `nexerav` (`192.168.68.100`). Edit the
 ~/work/nexera-property-manager
 ```
 
-on `nexerav`. **A push from `nexerav` is refused on 2026-12-05.** The keys in `~/.ssh` are deploy keys, each bound to one other repository: `nexerav_github` answers as `nexerav/nexerav.com`, `github-pl` as `nexerav/nexera-pl-manager`, and so on. None of them has write on this repository, and `git push` returns `Permission to nexerav/nexera-property-manager.git denied to deploy key`. A GitHub deploy key serves one repository only, so `nexerav_github.pub` cannot be added here: GitHub answers "key already in use". Plain `git@github.com` has no key on that machine.
+on `nexerav`. **A push from `nexerav` works, through this repository's own key.** The other keys in `~/.ssh` are deploy keys bound to one repository each: `nexerav_github` answers as `nexerav/nexerav.com`, `github-pl` as `nexerav/nexera-pl-manager`, and so on. A GitHub deploy key serves one repository only, so a key already used elsewhere cannot be added here: GitHub answers "key already in use". Plain `git@github.com` has no key on that machine.
 
-This repository has its own key, `~/.ssh/nexera_pm_github.pub`, and the `github-pm` host alias in `~/.ssh/config` uses it. `origin` is `git@github-pm:nexerav/nexera-property-manager.git`. The key is not registered on GitHub yet, so `ssh -T git@github-pm` says `Permission denied (publickey)`. Add that `.pub` under Settings, Deploy keys, with **Allow write access** ticked, then `git push origin main`. Until then, a commit made on `nexerav` stays on `nexerav`, which is why a plan written there must also be pushed from a machine that can push. A push updates GitHub. A push does not restart the demo.
+This repository's key is `~/.ssh/nexera_pm_github`, and the `github-pm` host alias in `~/.ssh/config` uses it. `origin` is `git@github-pm:nexerav/nexera-property-manager.git`, and `ssh -T git@github-pm` answers `Hi nexerav/nexera-property-manager!`. The key has write access. To replace it, make a new key, add the `.pub` under Settings, Deploy keys, tick **Allow write access**, and point the alias at it. A push updates GitHub. A push does not restart the demo.
 
 The workbench clone is on `nexerav` at `~/work/nexera-property-manager`. Do not copy another machine's private key onto the home server.
 
