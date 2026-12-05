@@ -1203,12 +1203,17 @@ def logout():
 def dashboard():
     brand = page_brand()
     # The signed-in dashboard is the only place a recurring rule turns into rows.
-    try:
-        data = load_data()
-        if apply_recurring(data):
-            save_data(data)
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
-        pass
+    # It writes, so it takes the same lock as every other write. A rule that
+    # cannot get the lock is picked up on the next load.
+    if _data_lock.acquire(timeout=2):
+        try:
+            data = load_data()
+            if apply_recurring(data):
+                save_data(data)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+        finally:
+            _data_lock.release()
     return render_template(
         "dashboard.html",
         logo=brand["logo"],
