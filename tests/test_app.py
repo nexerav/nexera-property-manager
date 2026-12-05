@@ -1345,6 +1345,342 @@ print("demo-ok")
         self.assertTrue(build_desktop.mac_zip_keeps_shortcuts(archive))
 
 
+    def test_outstanding_money_stays_inside_the_totals(self):
+        prop = self.add_property()
+        received = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8000,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "status": "received",
+        })
+        self.assertEqual(received.status_code, 201)
+        outstanding = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 2000,
+            "date": "2026-10-02",
+            "income_type": "Rent",
+            "status": "outstanding",
+        })
+        self.assertEqual(outstanding.status_code, 201)
+        unpaid = self.client.post("/api/expenses", json={
+            "property_id": prop["id"],
+            "amount": 500,
+            "date": "2026-10-03",
+            "category": "Repairs",
+            "status": "outstanding",
+        })
+        self.assertEqual(unpaid.status_code, 201)
+
+        bad = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 10,
+            "date": "2026-10-04",
+            "income_type": "Rent",
+            "status": "maybe",
+        })
+        self.assertEqual(bad.status_code, 400)
+
+        summary = self.client.get("/api/summary?period=all").get_json()
+        # The old totals still hold every row.
+        self.assertEqual(summary["income"], 10000.0)
+        self.assertEqual(summary["expenses"], 500.0)
+        self.assertEqual(summary["net"], 9500.0)
+        # The new figures sit beside them.
+        self.assertEqual(summary["income_received"], 8000.0)
+        self.assertEqual(summary["income_outstanding"], 2000.0)
+        self.assertEqual(summary["expenses_paid"], 0.0)
+        self.assertEqual(summary["expenses_outstanding"], 500.0)
+
+        # Marking it received from the table sends only the status.
+        marked = self.client.put(
+            "/api/income/" + outstanding.get_json()["id"],
+            json={"status": "received"},
+        )
+        self.assertEqual(marked.status_code, 200)
+        after = self.client.get("/api/summary?period=all").get_json()
+        self.assertEqual(after["income"], 10000.0)
+        self.assertEqual(after["income_outstanding"], 0.0)
+        self.assertEqual(after["income_received"], 10000.0)
+
+        rejected = self.client.put(
+            "/api/income/" + outstanding.get_json()["id"],
+            json={"status": "settled"},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+    def test_exports_show_the_status_column(self):
+        prop = self.add_property()
+        created = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+            "status": "outstanding",
+        })
+        self.assertEqual(created.status_code, 201)
+
+        book = load_workbook(io.BytesIO(self.client.get("/export/transactions.xlsx?period=all").data))
+        sheet = book["Transactions"]
+        values = [str(cell.value) for row in sheet.iter_rows() for cell in row if cell.value is not None]
+        self.assertIn("Status", values)
+        self.assertIn("Outstanding", values)
+
+        statement = pdf_bytes(self.client.get("/export/transactions.pdf?period=all").data)
+        self.assertIn(b"Status", statement)
+        self.assertIn(b"Outstanding", statement)
+
+        rent_roll = pdf_bytes(self.client.get("/export/rent-roll.pdf?period=all").data)
+        self.assertIn(b"Outstanding", rent_roll)
+
+    def test_old_file_gains_the_new_keys_in_memory_only(self):
+        original = {
+            "properties": [{"id": "p1", "name": "Unit A", "address": "", "kind": "Residential", "monthly_rent": 8000}],
+            "income": [{
+                "id": "i1",
+                "property_id": "p1",
+                "amount": 8000,
+                "date": "2026-10-01",
+                "income_type": "Rent",
+                "tenant": "A. Tenant",
+                "description": "",
+                "recovery_category": "",
+            }],
+            "expenses": [],
+            "maintenance": [],
+            "invoices": [],
+        }
+        raw = json.dumps(original, indent=2)
+        with open(DATA_FILE, "w") as handle:
+            handle.write(raw)
+        data = pm.load_data()
+        self.assertEqual(data["contacts"], [])
+        self.assertEqual(data["recurring"], [])
+        self.assertEqual(data["activity"], [])
+        self.assertEqual(data["income"][0]["status"], "received")
+        summary = self.client.get("/api/summary?period=all").get_json()
+        self.assertEqual(summary["income"], 8000.0)
+        # Reading the books still does not rewrite them.
+        with open(DATA_FILE) as handle:
+            self.assertEqual(handle.read(), raw)
+
+    def test_demo_sample_has_the_new_fields(self):
+        today = RealDateTime(2026, 10, 30).date()
+        story = pm.demo_data.build_demo_story(today)
+        self.assertEqual(pm.demo_data.DEMO_SEED_VERSION, 3)
+        self.assertEqual(len(story["recurring"]), 1)
+        rule = story["recurring"][0]
+        self.assertTrue(rule["active"])
+        self.assertEqual(rule["kind"], "income")
+        self.assertEqual(rule["start"], "2026-10-01")
+
+        self.assertEqual(len(story["contacts"]), 2)
+        self.assertEqual({contact["role"] for contact in story["contacts"]}, {"Tenant", "Vendor"})
+
+        outstanding = [row for row in story["income"] if row.get("status") == "outstanding"]
+        self.assertEqual(len(outstanding), 1)
+        self.assertEqual(outstanding[0]["date"], "2026-10-01")
+        self.assertTrue(all(row.get("status") == "paid" for row in story["expenses"]))
+        # A fresh demo shows no made-up history.
+        self.assertNotIn("activity", story)
+
+        # The sample rule already stands for that row, so opening the demo does
+        # not add a second one for the same month.
+        data = pm.normalize(story)
+        self.assertEqual(pm.apply_recurring(data, today), 0)
+
+    def test_history_records_a_delete_and_never_the_password(self):
+        prop = self.add_property()
+        created = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        self.assertEqual(created.status_code, 201)
+        entry_id = created.get_json()["id"]
+        added = self.client.get("/api/activity").get_json()
+        newest = added[0]
+        self.assertEqual(newest["action"], "add")
+        self.assertEqual(newest["area"], "income")
+        self.assertIn("R 8,500.00", newest["label"])
+
+        self.assertEqual(self.client.delete("/api/income/" + entry_id).status_code, 200)
+        lines = self.client.get("/api/activity").get_json()
+        self.assertEqual(lines[0]["action"], "delete")
+        self.assertEqual(lines[0]["area"], "income")
+        self.assertIn("R 8,500.00", lines[0]["label"])
+        self.assertRegex(lines[0]["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertIn("properties", [line["area"] for line in lines])
+
+        changed = self.client.post("/api/password", json={
+            "current_password": "unit-test-password",
+            "new_password": "a-brand-new-secret",
+            "confirm_password": "a-brand-new-secret",
+        })
+        self.assertEqual(changed.status_code, 200)
+        lines = self.client.get("/api/activity").get_json()
+        self.assertEqual(lines[0]["label"], "Password changed")
+        self.assertEqual(lines[0]["area"], "password")
+        self.assertNotIn("a-brand-new-secret", json.dumps(lines))
+
+    def test_history_keeps_only_the_newest_two_hundred(self):
+        prop = self.add_property()
+        data = pm.load_data()
+        for index in range(pm.ACTIVITY_LIMIT + 25):
+            pm.record_activity(data, "add", "income", "Rent %d" % index)
+        pm.save_data(data)
+        stored = pm.load_data()["activity"]
+        self.assertEqual(len(stored), pm.ACTIVITY_LIMIT)
+        self.assertEqual(stored[-1]["label"], "Rent %d" % (pm.ACTIVITY_LIMIT + 24))
+        shown = self.client.get("/api/activity").get_json()
+        self.assertEqual(len(shown), pm.ACTIVITY_SHOWN)
+        self.assertEqual(shown[0]["label"], "Rent %d" % (pm.ACTIVITY_LIMIT + 24))
+
+    def test_books_download_needs_a_sign_in(self):
+        guest = pm.app.test_client()
+        self.assertEqual(guest.get("/api/backup").status_code, 401)
+
+        prop = self.add_property()
+        self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 100,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        response = self.client.get("/api/backup")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "application/json")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
+        self.assertIn("nexera-books-", response.headers.get("Content-Disposition", ""))
+        downloaded = json.loads(response.data)
+        self.assertIn("income", downloaded)
+        self.assertIn("contacts", downloaded)
+        self.assertIn("recurring", downloaded)
+        self.assertIn("activity", downloaded)
+        # Environment secrets are never in the books.
+        self.assertNotIn("SECRET_KEY", response.data.decode("utf-8"))
+        self.assertNotIn("unit-test-password", response.data.decode("utf-8"))
+
+        # A restore has to keep the password, so a stored hash travels with it.
+        stored = pm.load_data()
+        auth.apply_new_password(stored, "another-good-password", pm.INSECURE_PASSWORDS)
+        pm.save_data(stored)
+        again = json.loads(self.client.get("/api/backup").data)
+        self.assertTrue(again["auth"]["password_hash"])
+        self.assertNotIn("another-good-password", json.dumps(again))
+
+    def test_typed_names_become_contacts(self):
+        prop = self.add_property()
+        self.assertEqual(self.client.get("/api/contacts").get_json(), [])
+
+        income = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        self.assertEqual(income.status_code, 201)
+        contacts = self.client.get("/api/contacts").get_json()
+        self.assertEqual(len(contacts), 1)
+        self.assertEqual(contacts[0]["name"], "A. Tenant")
+        self.assertEqual(contacts[0]["role"], "Tenant")
+
+        # The same name on an expense makes one contact, with both roles.
+        expense = self.client.post("/api/expenses", json={
+            "property_id": prop["id"],
+            "amount": 300,
+            "date": "2026-10-02",
+            "category": "Repairs",
+            "vendor": "A. Tenant",
+        })
+        self.assertEqual(expense.status_code, 201)
+        contacts = self.client.get("/api/contacts").get_json()
+        self.assertEqual(len(contacts), 1)
+        self.assertEqual(contacts[0]["role"], "Both")
+
+        added = self.client.post("/api/contacts", json={
+            "name": "B. Vendor",
+            "role": "Vendor",
+            "phone": "021 000 0000",
+            "email": "vendor@example.test",
+        })
+        self.assertEqual(added.status_code, 201)
+        saved = added.get_json()
+        self.assertEqual(saved["phone"], "021 000 0000")
+
+        edited = self.client.put("/api/contacts/" + saved["id"], json={"role": "Both", "notes": "Prefers email"})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(edited.get_json()["role"], "Both")
+
+        self.assertEqual(self.client.delete("/api/contacts/" + saved["id"]).status_code, 200)
+        remaining = self.client.get("/api/contacts").get_json()
+        self.assertEqual([row["name"] for row in remaining], ["A. Tenant"])
+        # Deleting a contact never deletes a record.
+        self.assertEqual(len(self.client.get("/api/income?period=all").get_json()), 1)
+        self.assertEqual(len(self.client.get("/api/expenses?period=all").get_json()), 1)
+
+    def test_recurring_rule_adds_one_row_per_month_and_not_twice(self):
+        prop = self.add_property()
+        created = self.client.post("/api/recurring", json={
+            "kind": "income",
+            "property_id": prop["id"],
+            "amount": 8500,
+            "day_of_month": 1,
+            "start": "2026-08-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+            "description": "Monthly rent",
+        })
+        self.assertEqual(created.status_code, 201)
+        rule = created.get_json()
+        self.assertTrue(rule["active"])
+        self.assertEqual(self.client.get("/api/recurring").get_json()[0]["id"], rule["id"])
+
+        # The dashboard is what turns a rule into rows. Today is 2026-10-30.
+        self.assertEqual(self.client.get("/").status_code, 200)
+        with open(DATA_FILE) as handle:
+            data = json.load(handle)
+        rows = [row for row in data["income"] if row.get("recurring_key")]
+        self.assertEqual({row["date"] for row in rows}, {"2026-08-01", "2026-09-01", "2026-10-01"})
+        self.assertTrue(all(row["status"] == "outstanding" for row in rows))
+        self.assertTrue(all(row["recurring_key"].startswith(rule["id"]) for row in rows))
+
+        # A second load must not create the same month again.
+        self.assertEqual(self.client.get("/").status_code, 200)
+        with open(DATA_FILE) as handle:
+            again = json.load(handle)
+        self.assertEqual(len([row for row in again["income"] if row.get("recurring_key")]), 3)
+
+        # Deleting the rule leaves the rows it already made.
+        self.assertEqual(self.client.delete("/api/recurring/" + rule["id"]).status_code, 200)
+        with open(DATA_FILE) as handle:
+            after = json.load(handle)
+        self.assertEqual(after["recurring"], [])
+        self.assertEqual(len([row for row in after["income"] if row.get("recurring_key")]), 3)
+
+    def test_recurring_rule_never_creates_a_future_month(self):
+        prop = self.add_property()
+        created = self.client.post("/api/recurring", json={
+            "kind": "expense",
+            "property_id": prop["id"],
+            "amount": 900,
+            "day_of_month": 2,
+            "start": "2026-11-01",
+            "category": "Managing agent fees",
+        })
+        self.assertEqual(created.status_code, 201)
+        self.client.get("/")
+        with open(DATA_FILE) as handle:
+            data = json.load(handle)
+        self.assertEqual([row for row in data["expenses"] if row.get("recurring_key")], [])
+
+
 def has_text(values, snippet):
     return any(snippet in str(value) for value in values)
 

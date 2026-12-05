@@ -33,6 +33,8 @@
     </header>
     <main class="container">
         <div id="notice" class="notice" role="status"></div>
+        <datalist id="tenant-names"></datalist>
+        <datalist id="vendor-names"></datalist>
         <div class="toolbar">
             <div class="field">
                 <label for="period">Period</label>
@@ -153,6 +155,13 @@
                         <div class="field"><label for="income-amount">Amount (R)</label><input id="income-amount" name="amount" type="number" min="0" step="0.01" required></div>
                         <div class="field"><label for="income-date">Date</label><input id="income-date" name="date" type="date" required></div>
                         <div class="field">
+                            <label for="income-status">Status</label>
+                            <select id="income-status" name="status">
+                                <option value="received">Received</option>
+                                <option value="outstanding">Outstanding</option>
+                            </select>
+                        </div>
+                        <div class="field">
                             <label for="income-type">Type</label>
                             <select id="income-type" name="income_type">
                                 <option>Rent</option>
@@ -174,7 +183,7 @@
                                 <option>Other Utility</option>
                             </select>
                         </div>
-                        <div class="field"><label for="income-tenant">Tenant</label><input id="income-tenant" name="tenant" maxlength="120" placeholder="Optional"></div>
+                        <div class="field"><label for="income-tenant">Tenant</label><input id="income-tenant" name="tenant" maxlength="120" placeholder="Optional" list="tenant-names"></div>
                         <div class="field"><label for="income-desc">Description</label><input id="income-desc" name="description" maxlength="500" placeholder="March rent"></div>
                     </div>
                     <div class="actions-row" style="margin-top:0.8rem;">
@@ -190,6 +199,13 @@
                         <div class="field"><label for="expense-amount">Amount (R)</label><input id="expense-amount" name="amount" type="number" min="0" step="0.01" required></div>
                         <div class="field"><label for="expense-date">Date</label><input id="expense-date" name="date" type="date" required></div>
                         <div class="field">
+                            <label for="expense-status">Status</label>
+                            <select id="expense-status" name="status">
+                                <option value="paid">Paid</option>
+                                <option value="outstanding">Outstanding</option>
+                            </select>
+                        </div>
+                        <div class="field">
                             <label for="expense-category">Category</label>
                             <select id="expense-category" name="category">
                                 {% for name, help in expense_choices %}
@@ -199,7 +215,7 @@
                             <p id="category-help" class="hint"></p>
                         </div>
                         <div class="field"><label for="expense-custom">Or your own category</label><input id="expense-custom" name="category_custom" maxlength="80" placeholder="Leave blank to use the list"></div>
-                        <div class="field"><label for="expense-vendor">Vendor</label><input id="expense-vendor" name="vendor" maxlength="120" placeholder="Optional"></div>
+                        <div class="field"><label for="expense-vendor">Vendor</label><input id="expense-vendor" name="vendor" maxlength="120" placeholder="Optional" list="vendor-names"></div>
                         <div class="field"><label for="expense-desc">Description</label><input id="expense-desc" name="description" maxlength="500"></div>
                     </div>
                     <div class="actions-row" style="margin-top:0.8rem;">
@@ -222,7 +238,65 @@
                 <div class="table-wrap">
                     <table id="money-table">
                         <thead>
-                            <tr><th class="date">Date</th><th>Property</th><th>Type</th><th>Details</th><th class="num">Amount</th><th></th></tr>
+                            <tr><th class="date">Date</th><th>Property</th><th>Type</th><th>Details</th><th>Status</th><th class="num">Amount</th><th></th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="section">
+                <div class="section-head">
+                    <div>
+                        <h2>Recurring rent and expenses</h2>
+                        <p class="hint">A rule is not a transaction. When this page opens, Nexera adds any month that is missing up to today, as outstanding. Nothing is created for a future month. Deleting a rule leaves the rows it already made.</p>
+                    </div>
+                </div>
+                <form id="recurring-form">
+                    <p class="edit-flag" hidden></p>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="rule-kind">Kind</label>
+                            <select id="rule-kind" name="kind">
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                        </div>
+                        <div class="field"><label for="rule-property">Property</label><select id="rule-property" name="property_id" data-properties required></select></div>
+                        <div class="field"><label for="rule-amount">Amount (R)</label><input id="rule-amount" name="amount" type="number" min="0" step="0.01" required></div>
+                        <div class="field"><label for="rule-day">Day of the month</label><input id="rule-day" name="day_of_month" type="number" min="1" max="28" step="1" value="1" required></div>
+                        <div class="field"><label for="rule-start">Start</label><input id="rule-start" name="start" type="date" required></div>
+                        <div class="field"><label for="rule-end">End (optional)</label><input id="rule-end" name="end" type="date"></div>
+                        <div class="field" data-rule-income>
+                            <label for="rule-type">Income type</label>
+                            <select id="rule-type" name="income_type">
+                                <option>Rent</option>
+                                <option>Recovery</option>
+                                <option>Other</option>
+                            </select>
+                        </div>
+                        <div class="field" data-rule-income><label for="rule-tenant">Tenant</label><input id="rule-tenant" name="tenant" maxlength="120" placeholder="Optional"></div>
+                        <div class="field" data-rule-expense hidden>
+                            <label for="rule-category">Category</label>
+                            <select id="rule-category" name="category">
+                                {% for name, help in expense_choices %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="field" data-rule-expense hidden><label for="rule-vendor">Vendor</label><input id="rule-vendor" name="vendor" maxlength="120" placeholder="Optional"></div>
+                        <div class="field grow"><label for="rule-desc">Description</label><input id="rule-desc" name="description" maxlength="200" placeholder="Monthly rent"></div>
+                        <div class="field">
+                            <label for="rule-active">Active</label>
+                            <input id="rule-active" name="active" type="checkbox" value="1" checked>
+                        </div>
+                    </div>
+                    <div class="actions-row" style="margin-top:0.8rem;">
+                        <button type="submit" data-label="Add rule">Add rule</button>
+                        <button type="button" class="secondary" id="rule-cancel" data-cancel hidden>Cancel</button>
+                    </div>
+                </form>
+                <div class="table-wrap" style="margin-top:0.9rem;">
+                    <table id="recurring-table">
+                        <thead>
+                            <tr><th class="date">Start</th><th>Kind</th><th>Property</th><th>Details</th><th class="num">Amount</th><th class="num">Day</th><th></th></tr>
                         </thead>
                         <tbody></tbody>
                     </table>
@@ -314,7 +388,7 @@
                     <p class="edit-flag" hidden></p>
                     <div class="form-grid">
                         <div class="field"><label for="invoice-property">Property</label><select id="invoice-property" name="property_id" data-properties required></select></div>
-                        <div class="field"><label for="invoice-tenant">Tenant</label><input id="invoice-tenant" name="tenant" maxlength="120" required></div>
+                        <div class="field"><label for="invoice-tenant">Tenant</label><input id="invoice-tenant" name="tenant" maxlength="120" required list="tenant-names"></div>
                         <div class="field"><label for="invoice-date">Invoice date</label><input id="invoice-date" name="date" type="date" required></div>
                         <div class="field"><label for="invoice-due">Due date</label><input id="invoice-due" name="due_date" type="date"></div>
                         <div class="field">
@@ -417,6 +491,43 @@
                     </div>
                 </form>
             </div>
+            <div class="section">
+                <div class="section-head">
+                    <div>
+                        <h2>Tenants and vendors</h2>
+                        <p class="hint">Saved names are offered on income, expenses, and invoices. A name typed straight onto a record is saved here by itself. Deleting a contact never deletes a record.</p>
+                    </div>
+                </div>
+                <form id="contact-form">
+                    <p class="edit-flag" hidden></p>
+                    <div class="form-grid">
+                        <div class="field"><label for="contact-name">Name</label><input id="contact-name" name="name" maxlength="120" required></div>
+                        <div class="field">
+                            <label for="contact-role">Role</label>
+                            <select id="contact-role" name="role">
+                                <option value="Tenant">Tenant</option>
+                                <option value="Vendor">Vendor</option>
+                                <option value="Both">Both</option>
+                            </select>
+                        </div>
+                        <div class="field"><label for="contact-phone">Phone</label><input id="contact-phone" name="phone" maxlength="40" placeholder="Optional"></div>
+                        <div class="field"><label for="contact-email">Email</label><input id="contact-email" name="email" maxlength="120" placeholder="Optional"></div>
+                        <div class="field grow"><label for="contact-notes">Notes</label><input id="contact-notes" name="notes" maxlength="500" placeholder="Optional"></div>
+                    </div>
+                    <div class="actions-row" style="margin-top:0.8rem;">
+                        <button type="submit" data-label="Save contact">Save contact</button>
+                        <button type="button" class="secondary" id="contact-cancel" data-cancel hidden>Cancel</button>
+                    </div>
+                </form>
+                <div class="table-wrap" style="margin-top:0.9rem;">
+                    <table id="contact-table">
+                        <thead>
+                            <tr><th>Name</th><th>Role</th><th>Phone</th><th>Email</th><th>Notes</th><th></th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
             {% if allow_password_change %}
             <div class="section">
                 <h2>Password</h2>
@@ -433,6 +544,16 @@
                 </form>
             </div>
             {% endif %}
+            <div class="section">
+                <h2>Your books</h2>
+                <p class="hint">This file is the books and the password hash. Keep it private. It is what you copy to keep a backup, or to open the same books on another computer.</p>
+                <p><a class="secondary" href="/api/backup" download>Download books</a></p>
+            </div>
+            <div class="section">
+                <h2>History</h2>
+                <p class="hint">The last {{ activity_limit }} changes on this install, newest first. It is kept inside the books file. It never records a password.</p>
+                <ul class="history" id="history-list"></ul>
+            </div>
             <div class="section">
                 <h2>Logo</h2>
                 <p class="hint">PNG, JPEG, GIF, or WebP, under 2 MB. Shown in the header, on the sign-in page, and on invoices.</p>

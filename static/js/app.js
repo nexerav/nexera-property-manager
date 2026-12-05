@@ -19,6 +19,9 @@ const state = {
     properties: [],
     income: [],
     expenses: [],
+    recurring: [],
+    contacts: [],
+    activity: [],
     maintenance: [],
     invoices: [],
     settings: {},
@@ -26,6 +29,8 @@ const state = {
     incomeEdit: null,
     expenseEdit: null,
     propertyEdit: null,
+    ruleEdit: null,
+    contactEdit: null,
     maintenanceEdit: null,
     invoiceEdit: null,
 };
@@ -154,9 +159,9 @@ function renderSummary() {
     const data = state.summary || {};
     const net = Number(data.net) || 0;
     document.getElementById("summary-cards").innerHTML = `
-        <div class="card"><h3>Income</h3><div class="value">${money(data.income)}</div><div class="hint">Rent ${money(data.rent)} · Other ${money(data.other_income)}</div></div>
-        <div class="card"><h3>Expenses</h3><div class="value">${money(data.expenses)}</div><div class="hint">Cash paid in this period</div></div>
-        <div class="card"><h3>Net</h3><div class="value ${net < 0 ? "negative" : "positive"}">${money(net)}</div><div class="hint">Income minus expenses</div></div>
+        <div class="card"><h3>Income</h3><div class="value">${money(data.income)}</div><div class="hint">Rent ${money(data.rent)} · Other ${money(data.other_income)}</div><div class="hint">Received ${money(data.income_received)} · Outstanding ${money(data.income_outstanding)}</div></div>
+        <div class="card"><h3>Expenses</h3><div class="value">${money(data.expenses)}</div><div class="hint">Paid ${money(data.expenses_paid)} · Outstanding ${money(data.expenses_outstanding)}</div></div>
+        <div class="card"><h3>Net</h3><div class="value ${net < 0 ? "negative" : "positive"}">${money(net)}</div><div class="hint">Income minus expenses, outstanding included</div></div>
         <div class="card"><h3>Properties</h3><div class="value">${data.properties || 0}</div></div>
         <div class="card"><h3>Open maintenance</h3><div class="value">${data.open_maintenance || 0}</div><div class="hint">Not limited to the period</div></div>
     `;
@@ -264,6 +269,20 @@ function detailText(entry, kind) {
     return parts.join(" · ");
 }
 
+function moneyStatusOptions(kind) {
+    return kind === "income"
+        ? [["received", "Received"], ["outstanding", "Outstanding"]]
+        : [["paid", "Paid"], ["outstanding", "Outstanding"]];
+}
+
+function statusSelect(entry) {
+    const current = entry.status || (entry.kind === "income" ? "received" : "paid");
+    const options = moneyStatusOptions(entry.kind)
+        .map(([value, label]) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`)
+        .join("");
+    return `<select class="status-select" data-action="money-status" data-kind="${entry.kind}" data-id="${esc(entry.id)}" aria-label="Status">${options}</select>`;
+}
+
 function renderMoney() {
     const rows = [
         ...state.income.map((entry) => ({ ...entry, kind: "income" })),
@@ -276,13 +295,91 @@ function renderMoney() {
             <td>${esc(propertyName(entry.property_id))}</td>
             <td>${entry.kind === "income" ? "Income" : "Expense"}</td>
             <td>${esc(detailText(entry, entry.kind))}</td>
+            <td>${statusSelect(entry)}</td>
             <td class="num">${money(entry.amount)}</td>
             <td class="row-actions">
                 <button type="button" class="small secondary" data-action="edit-${entry.kind}" data-id="${esc(entry.id)}">Edit</button>
                 <button type="button" class="small danger" data-action="delete-${entry.kind}" data-id="${esc(entry.id)}">Delete</button>
             </td>
         </tr>`).join("")
-        : `<tr><td colspan="6" class="empty">No income or expenses in this period.</td></tr>`;
+        : `<tr><td colspan="7" class="empty">No income or expenses in this period.</td></tr>`;
+}
+
+function ruleDetail(rule) {
+    const parts = [];
+    if (rule.kind === "income") {
+        parts.push(rule.income_type || "Rent");
+        if (rule.recovery_category) parts.push(rule.recovery_category);
+        if (rule.tenant) parts.push(rule.tenant);
+    } else {
+        parts.push(plainCategory(rule.category || "Other"));
+        if (rule.vendor) parts.push(rule.vendor);
+    }
+    if (rule.description) parts.push(rule.description);
+    if (rule.end) parts.push("Ends " + rule.end);
+    if (!rule.active) parts.push("Paused");
+    return parts.join(" · ");
+}
+
+function renderRecurring() {
+    const body = document.querySelector("#recurring-table tbody");
+    if (!body) return;
+    const rules = state.recurring || [];
+    body.innerHTML = rules.length
+        ? rules.map((rule) => `<tr>
+            <td class="date">${esc(rule.start)}</td>
+            <td>${rule.kind === "income" ? "Income" : "Expense"}</td>
+            <td>${esc(propertyName(rule.property_id))}</td>
+            <td>${esc(ruleDetail(rule))}</td>
+            <td class="num">${money(rule.amount)}</td>
+            <td class="num">${esc(rule.day_of_month)}</td>
+            <td class="row-actions">
+                <button type="button" class="small secondary" data-action="edit-rule" data-id="${esc(rule.id)}">Edit</button>
+                <button type="button" class="small danger" data-action="delete-rule" data-id="${esc(rule.id)}">Delete</button>
+            </td>
+        </tr>`).join("")
+        : `<tr><td colspan="7" class="empty">No recurring rules yet.</td></tr>`;
+}
+
+function renderContacts() {
+    const body = document.querySelector("#contact-table tbody");
+    if (!body) return;
+    const contacts = state.contacts || [];
+    body.innerHTML = contacts.length
+        ? contacts.map((contact) => `<tr>
+            <td>${esc(contact.name)}</td>
+            <td>${esc(contact.role)}</td>
+            <td>${esc(contact.phone)}</td>
+            <td>${esc(contact.email)}</td>
+            <td>${esc(contact.notes)}</td>
+            <td class="row-actions">
+                <button type="button" class="small secondary" data-action="edit-contact" data-id="${esc(contact.id)}">Edit</button>
+                <button type="button" class="small danger" data-action="delete-contact" data-id="${esc(contact.id)}">Delete</button>
+            </td>
+        </tr>`).join("")
+        : `<tr><td colspan="6" class="empty">No saved names yet. A tenant or a vendor typed on a record is saved here by itself.</td></tr>`;
+    const names = (wanted) => contacts
+        .filter((contact) => contact.role === wanted || contact.role === "Both")
+        .map((contact) => contact.name);
+    const fill = (id, values) => {
+        const list = document.getElementById(id);
+        if (!list) return;
+        list.innerHTML = values.map((value) => `<option value="${esc(value)}"></option>`).join("");
+    };
+    fill("tenant-names", names("Tenant"));
+    fill("vendor-names", names("Vendor"));
+}
+
+function renderHistory() {
+    const list = document.getElementById("history-list");
+    if (!list) return;
+    const lines = state.activity || [];
+    list.innerHTML = lines.length
+        ? lines.map((line) => {
+            const when = String(line.at || "").replace("T", " ").replace("Z", "");
+            return `<li><span class="when">${esc(when)}</span> <span class="what">${esc(line.action)} · ${esc(line.area)}</span> ${esc(line.label)}</li>`;
+        }).join("")
+        : `<li class="empty">Nothing recorded yet.</li>`;
 }
 
 function statusClass(status) {
@@ -378,6 +475,9 @@ function render() {
     renderSummary();
     renderProperties();
     renderMoney();
+    renderRecurring();
+    renderContacts();
+    renderHistory();
     renderMaintenance();
     renderInvoices();
     renderTenantOptions();
@@ -394,11 +494,14 @@ function maintenanceQuery() {
 async function refresh() {
     const shared = query();
     const invoiceQuery = state.propertyId ? "?property_id=" + encodeURIComponent(state.propertyId) : "";
-    const [summary, properties, income, expenses, maintenance, invoices, settings] = await Promise.all([
+    const [summary, properties, income, expenses, recurring, contacts, activity, maintenance, invoices, settings] = await Promise.all([
         api("/api/summary?" + shared),
         api("/api/properties"),
         api("/api/income?" + shared),
         api("/api/expenses?" + shared),
+        api("/api/recurring"),
+        api("/api/contacts"),
+        api("/api/activity"),
         api("/api/maintenance?" + maintenanceQuery()),
         api("/api/invoices" + invoiceQuery),
         api("/api/settings"),
@@ -407,6 +510,9 @@ async function refresh() {
     state.properties = properties;
     state.income = income;
     state.expenses = expenses;
+    state.recurring = recurring;
+    state.contacts = contacts;
+    state.activity = activity;
     state.maintenance = maintenance;
     state.invoices = invoices;
     state.settings = settings;
@@ -457,6 +563,7 @@ function resetForm(form, editKey) {
     const submit = form.querySelector('[type="submit"]');
     if (submit && submit.dataset.label) submit.textContent = submit.dataset.label;
     toggleRecovery();
+    toggleRuleKind();
 }
 
 function toggleRecovery() {
@@ -568,6 +675,7 @@ document.getElementById("income-form").addEventListener("submit", async (event) 
             recovery_category: values.income_type === "Recovery" ? values.recovery_category : "",
             tenant: values.tenant,
             description: values.description,
+            status: values.status || "received",
         }));
     } catch (error) {
         notice(error.message, true);
@@ -596,6 +704,7 @@ document.getElementById("expense-form").addEventListener("submit", async (event)
                 category,
                 vendor: values.vendor,
                 description: values.description,
+                status: values.status || "paid",
             }),
         });
         resetForm(event.target, "expenseEdit");
@@ -648,10 +757,79 @@ document.getElementById("maint-cancel").addEventListener("click", () => {
     resetForm(document.getElementById("maint-form"), "maintenanceEdit");
 });
 
+const ruleForm = document.getElementById("recurring-form");
+
+function toggleRuleKind() {
+    const kindField = document.getElementById("rule-kind");
+    if (!kindField) return;
+    const income = kindField.value === "income";
+    document.querySelectorAll("[data-rule-income]").forEach((field) => {
+        field.hidden = !income;
+    });
+    document.querySelectorAll("[data-rule-expense]").forEach((field) => {
+        field.hidden = income;
+    });
+}
+
+document.getElementById("rule-kind").addEventListener("change", toggleRuleKind);
+toggleRuleKind();
+
+ruleForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+        await saveForm(ruleForm, "ruleEdit", "/api/recurring", (rule) => "/api/recurring/" + rule.id, (values) => ({
+            kind: values.kind,
+            property_id: values.property_id,
+            amount: values.amount,
+            day_of_month: values.day_of_month,
+            start: values.start,
+            end: values.end,
+            description: values.description,
+            active: values.active === "1",
+            income_type: values.kind === "income" ? values.income_type : "",
+            tenant: values.kind === "income" ? values.tenant : "",
+            category: values.kind === "expense" ? values.category : "",
+            vendor: values.kind === "expense" ? values.vendor : "",
+        }));
+    } catch (error) {
+        notice(error.message, true);
+    }
+});
+
+document.getElementById("rule-cancel").addEventListener("click", () => {
+    resetForm(ruleForm, "ruleEdit");
+});
+
+const contactForm = document.getElementById("contact-form");
+
+contactForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+        await saveForm(contactForm, "contactEdit", "/api/contacts", (contact) => "/api/contacts/" + contact.id, (values) => ({
+            name: values.name,
+            role: values.role,
+            phone: values.phone,
+            email: values.email,
+            notes: values.notes,
+        }));
+    } catch (error) {
+        notice(error.message, true);
+    }
+});
+
+document.getElementById("contact-cancel").addEventListener("click", () => {
+    resetForm(contactForm, "contactEdit");
+});
+
 function assign(form, values) {
     Object.entries(values).forEach(([key, value]) => {
         const field = form.elements.namedItem(key);
-        if (field) field.value = value == null ? "" : value;
+        if (!field) return;
+        if (field.type === "checkbox") {
+            field.checked = Boolean(value);
+            return;
+        }
+        field.value = value == null ? "" : value;
     });
 }
 
@@ -725,6 +903,35 @@ document.body.addEventListener("click", async (event) => {
             await refresh();
             return;
         }
+        if (action === "edit-rule") {
+            const rule = state.recurring.find((item) => item.id === id);
+            state.ruleEdit = id;
+            assign(ruleForm, rule);
+            toggleRuleKind();
+            setEditFlag(ruleForm, "Editing a recurring rule");
+            showView("money");
+            return;
+        }
+        if (action === "delete-rule") {
+            await api("/api/recurring/" + id, { method: "DELETE" });
+            notice("Rule deleted. The rows it already made stay.");
+            await refresh();
+            return;
+        }
+        if (action === "edit-contact") {
+            const contact = state.contacts.find((item) => item.id === id);
+            state.contactEdit = id;
+            assign(contactForm, contact);
+            setEditFlag(contactForm, "Editing " + contact.name);
+            showView("settings");
+            return;
+        }
+        if (action === "delete-contact") {
+            await api("/api/contacts/" + id, { method: "DELETE" });
+            notice("Contact deleted. The records that name it stay.");
+            await refresh();
+            return;
+        }
         if (action === "edit-maintenance") {
             const entry = state.maintenance.find((item) => item.id === id);
             const form = document.getElementById("maint-form");
@@ -771,6 +978,22 @@ document.body.addEventListener("click", async (event) => {
 });
 
 document.body.addEventListener("change", async (event) => {
+    const moneySelect = event.target.closest('select[data-action="money-status"]');
+    if (moneySelect) {
+        const kind = moneySelect.dataset.kind === "income" ? "income" : "expenses";
+        try {
+            await api("/api/" + kind + "/" + moneySelect.dataset.id, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: moneySelect.value }),
+            });
+            notice("Status updated.");
+            await refresh();
+        } catch (error) {
+            notice(error.message, true);
+        }
+        return;
+    }
     const select = event.target.closest('select[data-action="status"]');
     if (!select) return;
     try {

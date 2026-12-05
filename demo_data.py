@@ -8,7 +8,7 @@ dashboard is not an empty month with one odd recovery.
 
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 2
+DEMO_SEED_VERSION = 3
 
 
 def _shift_month(today, back):
@@ -58,7 +58,7 @@ def build_demo_story(today):
             # Unit C missed rent two months ago, so the chart is not a flat line.
             if prop_id == "demo-c" and back == 2:
                 continue
-            income.append({
+            row = {
                 "id": f"demo-rent-{prop_id}-{year}{month:02d}",
                 "property_id": prop_id,
                 "amount": rent,
@@ -67,7 +67,15 @@ def build_demo_story(today):
                 "tenant": tenant,
                 "income_type": "Rent",
                 "recovery_category": "",
-            })
+                "status": "received",
+                "recurring_key": "",
+            }
+            # The current month on Unit A is still owed, and it is the row the
+            # sample recurring rule stands for.
+            if prop_id == "demo-a" and back == 0:
+                row["status"] = "outstanding"
+                row["recurring_key"] = f"demo-rule-a:{year}-{month:02d}"
+            income.append(row)
         if back % 2 == 0:
             income.append({
                 "id": f"demo-water-a-{year}{month:02d}",
@@ -137,6 +145,37 @@ def build_demo_story(today):
         "description": "Geyser repair",
     })
 
+    # Every row says whether the money is in. The rest is received or paid.
+    for row in income:
+        row.setdefault("status", "received")
+        row.setdefault("recurring_key", "")
+    for row in expenses:
+        row.setdefault("status", "paid")
+        row.setdefault("recurring_key", "")
+
+    # One rule, matching the outstanding Unit A rent already in the sample, so
+    # opening the demo cannot invent a second row for the same month.
+    year, month = _shift_month(today, 0)
+    recurring = [{
+        "id": "demo-rule-a",
+        "kind": "income",
+        "property_id": "demo-a",
+        "amount": 8500,
+        "day_of_month": 1,
+        "start": _stamp(year, month, 1),
+        "end": "",
+        "active": True,
+        "description": "Monthly rent",
+        "income_type": "Rent",
+        "recovery_category": "",
+        "tenant": "A. Tenant",
+    }]
+
+    contacts = [
+        {"id": "demo-contact-a", "name": "A. Tenant", "role": "Tenant", "phone": "", "email": "", "notes": "Unit A"},
+        {"id": "demo-contact-bank", "name": "Sample Bank", "role": "Vendor", "phone": "", "email": "", "notes": "Bond"},
+    ]
+
     # Six invoices across months: draft, sent, still owing, overdue, and paid.
     invoice_plan = (
         (0, 0, "Outstanding", 14, "Current rent, not due yet."),
@@ -193,4 +232,6 @@ def build_demo_story(today):
         "expenses": expenses,
         "maintenance": maintenance,
         "invoices": invoices,
+        "contacts": contacts,
+        "recurring": recurring,
     }

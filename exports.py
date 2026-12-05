@@ -181,6 +181,9 @@ def summarise(bundle):
 
     income_total = total(income)
     expense_total = total(expenses)
+    # Status is extra information. It never changes the totals above.
+    income_outstanding = total(row for row in income if row.get("status") == "outstanding")
+    expenses_outstanding = total(row for row in expenses if row.get("status") == "outstanding")
     return {
         "properties": properties,
         "rent": rent,
@@ -189,10 +192,21 @@ def summarise(bundle):
         "recovery_total": round(sum(recoveries.values()), 2),
         "categories": sorted(categories.items(), key=lambda item: (-item[1], item[0].casefold())),
         "income": income_total,
+        "income_received": round(income_total - income_outstanding, 2),
+        "income_outstanding": income_outstanding,
         "expenses": expense_total,
+        "expenses_paid": round(expense_total - expenses_outstanding, 2),
+        "expenses_outstanding": expenses_outstanding,
         "net": round(income_total - expense_total, 2),
         "by_property": by_property,
     }
+
+
+def money_status(row, kind):
+    """The word on the export: received or outstanding, paid or outstanding."""
+    if row.get("status") == "outstanding":
+        return "Outstanding"
+    return "Received" if kind == "income" else "Paid"
 
 
 def transaction_rows(bundle):
@@ -206,6 +220,7 @@ def transaction_rows(bundle):
             "type": income_label(row),
             "party": (row.get("tenant") or "").strip(),
             "description": (row.get("description") or "").strip(),
+            "status": money_status(row, "income"),
             "amount": amount,
             "signed": amount,
             "id": row.get("id") or "",
@@ -219,6 +234,7 @@ def transaction_rows(bundle):
             "type": category_label(row.get("category") or "Other"),
             "party": (row.get("vendor") or "").strip(),
             "description": (row.get("description") or "").strip(),
+            "status": money_status(row, "expense"),
             "amount": amount,
             "signed": round(-amount, 2),
             "id": row.get("id") or "",
@@ -260,6 +276,11 @@ def rent_roll_rows(bundle):
         tenant = current_tenant(prop["id"], bundle["all_income"], bundle["all_invoices"])
         figures = totals.get(prop["id"], {"income": 0, "expenses": 0, "net": 0})
         rent = prop.get("monthly_rent")
+        outstanding = round(sum(
+            _round(row.get("amount"))
+            for row in bundle["income"]
+            if row.get("property_id") == prop["id"] and row.get("status") == "outstanding"
+        ), 2)
         rows.append({
             "name": prop.get("name") or "Property",
             "address": (prop.get("address") or "").strip(),
@@ -269,6 +290,7 @@ def rent_roll_rows(bundle):
             "tenant": tenant,
             "monthly_rent": None if rent in (None, "") else _round(rent),
             "income": figures["income"],
+            "outstanding": outstanding,
             "expenses": figures["expenses"],
             "net": figures["net"],
         })
@@ -414,12 +436,16 @@ def pl_lines(summary):
         lines.append((f"Recovery: {label}", amount, "body"))
     lines.append(("Other income", summary["other"], "body"))
     lines.append(("Total income", summary["income"], "total"))
+    lines.append(("  Received", summary["income_received"], "body"))
+    lines.append(("  Still outstanding", summary["income_outstanding"], "body"))
     if summary["categories"]:
         for label, amount in summary["categories"]:
             lines.append((label, amount, "body"))
     else:
         lines.append(("No expenses in this period", 0, "body"))
     lines.append(("Total expenses", summary["expenses"], "total"))
+    lines.append(("  Paid", summary["expenses_paid"], "body"))
+    lines.append(("  Still outstanding", summary["expenses_outstanding"], "body"))
     lines.append(("Net income", summary["net"], "net"))
     return lines
 
@@ -710,30 +736,33 @@ def _transaction_story(bundle, styles):
     rows = transaction_rows(bundle)
     summary = summarise(bundle)
     width = content_width(LANDSCAPE)
-    # 24+46+22+48+36+55+28 = 259, leave the rest on description.
-    fixed = (24 + 42 + 22 + 44 + 34 + 28) * mm
+    # 24+42+22+44+34+24+28 = 218, leave the rest on description.
+    fixed = (24 + 42 + 22 + 44 + 34 + 24 + 28) * mm
     description = max(40 * mm, width - fixed - 2 * mm)
-    widths = [24 * mm, 42 * mm, 22 * mm, 44 * mm, 34 * mm, description, 28 * mm]
+    widths = [24 * mm, 42 * mm, 22 * mm, 44 * mm, 34 * mm, description, 24 * mm, 28 * mm]
     records = [
-        [row["date"], row["property"], row["direction"], row["type"], row["party"], row["description"], pdf_money(row["amount"])]
+        [
+            row["date"], row["property"], row["direction"], row["type"], row["party"],
+            row["description"], row["status"], pdf_money(row["amount"]),
+        ]
         for row in rows
     ]
     total_rows = set()
     if records:
-        records.append(["", "", "", "", "", "Total income", pdf_money(summary["income"])])
-        records.append(["", "", "", "", "", "Total expenses", pdf_money(summary["expenses"])])
-        records.append(["", "", "", "", "", "Net income", pdf_money(summary["net"])])
+        records.append(["", "", "", "", "", "Total income", "", pdf_money(summary["income"])])
+        records.append(["", "", "", "", "", "Total expenses", "", pdf_money(summary["expenses"])])
+        records.append(["", "", "", "", "", "Net income", "", pdf_money(summary["net"])])
         total_rows.update({len(records) - 2, len(records) - 1, len(records)})
     else:
-        records.append(["No income or expenses in this period", "", "", "", "", "", ""])
+        records.append(["No income or expenses in this period", "", "", "", "", "", "", ""])
     return [
         pdf_paragraph("Transactions", styles["heading"]),
         flow_table(
-            ["Date", "Property", "Direction", "Type", "Party", "Description", "Amount"],
+            ["Date", "Property", "Direction", "Type", "Party", "Description", "Status", "Amount"],
             records,
             widths,
             styles,
-            {6},
+            {7},
             total_rows,
         ),
     ]
@@ -772,21 +801,22 @@ def build_rent_roll_pdf(bundle):
             row["tenant"],
             _money_cell(row["monthly_rent"]),
             pdf_money(row["income"]),
+            pdf_money(row["outstanding"]),
             pdf_money(row["expenses"]),
             pdf_money(row["net"]),
         ])
     if not records:
-        records.append(["No properties yet", "", "", "", "", "", "", ""])
+        records.append(["No properties yet", "", "", "", "", "", "", "", ""])
     width = content_width(LANDSCAPE)
-    widths = [52 * mm, 24 * mm, 22 * mm, 36 * mm, 28 * mm, 28 * mm, 30 * mm, 28 * mm]
+    widths = [48 * mm, 22 * mm, 20 * mm, 34 * mm, 26 * mm, 26 * mm, 24 * mm, 26 * mm, 26 * mm]
     # Stretch the property column if the page is wider than the fixed columns.
     widths[0] = max(40 * mm, width - sum(widths[1:]) - 2 * mm)
     story.append(flow_table(
-        ["Property", "Type", "Status", "Tenant", "Monthly rent", "Income", "Expenses", "Net"],
+        ["Property", "Type", "Status", "Tenant", "Monthly rent", "Income", "Outstanding", "Expenses", "Net"],
         records,
         widths,
         styles,
-        {4, 5, 6, 7},
+        {4, 5, 6, 7, 8},
     ))
     directory = tenant_directory(bundle)
     story.append(pdf_paragraph("Tenants", styles["heading"]))
@@ -1151,7 +1181,7 @@ def build_profit_and_loss_xlsx(bundle):
     return workbook_bytes(book)
 
 
-TRANSACTION_HEADERS = ["Date", "Property", "Direction", "Type", "Party", "Description", "Amount", "Signed"]
+TRANSACTION_HEADERS = ["Date", "Property", "Direction", "Type", "Party", "Description", "Status", "Amount", "Signed"]
 
 
 def _add_transaction_sheet(book, bundle, title):
@@ -1171,13 +1201,13 @@ def _add_transaction_sheet(book, bundle, title):
     for item in rows:
         values = [
             item["date"], item["property"], item["direction"], item["type"],
-            item["party"], item["description"],
+            item["party"], item["description"], item["status"],
         ]
         for column, value in enumerate(values, start=1):
             write_text(sheet.cell(row, column), value)
-        write_money(sheet.cell(row, 7), item["amount"])
+        write_money(sheet.cell(row, 8), item["amount"])
         write_money(
-            sheet.cell(row, 8),
+            sheet.cell(row, 9),
             item["signed"],
             colour=RED if item["signed"] < 0 else GREEN,
         )
@@ -1192,11 +1222,11 @@ def _add_transaction_sheet(book, bundle, title):
     for label, amount, colour in totals:
         write_text(sheet.cell(row, 6), label)
         sheet.cell(row, 6).font = Font(bold=True, name="Calibri", color=colour)
-        write_money(sheet.cell(row, 7), amount, bold=True, colour=colour)
+        write_money(sheet.cell(row, 8), amount, bold=True, colour=colour)
         for column in range(1, len(TRANSACTION_HEADERS) + 1):
             paint_data_cell(sheet.cell(row, column), row, total=True)
         row += 1
-    finish_sheet(sheet, header, row - 1, len(TRANSACTION_HEADERS), [14, 28, 12, 32, 22, 36, 16, 16])
+    finish_sheet(sheet, header, row - 1, len(TRANSACTION_HEADERS), [14, 28, 12, 32, 22, 36, 14, 16, 16])
 
 
 def build_transactions_xlsx(bundle):
@@ -1215,7 +1245,7 @@ def build_rent_roll_xlsx(bundle):
     sheet.title = "Rent roll"
     headers = [
         "Property", "Address", "Type", "Status", "Tenant",
-        "Monthly rent", "Income", "Expenses", "Net", "Notes",
+        "Monthly rent", "Income", "Outstanding", "Expenses", "Net", "Notes",
     ]
     header = write_banner(sheet, bundle, "Rent roll", len(headers))
     for column, label in enumerate(headers, start=1):
@@ -1237,14 +1267,15 @@ def build_rent_roll_xlsx(bundle):
             write_text(sheet.cell(row, 5), item["tenant"])
             write_money(sheet.cell(row, 6), item["monthly_rent"])
             write_money(sheet.cell(row, 7), item["income"])
-            write_money(sheet.cell(row, 8), item["expenses"])
-            write_money(sheet.cell(row, 9), item["net"], bold=True, colour=RED if item["net"] < 0 else GREEN)
-            write_text(sheet.cell(row, 10), item["notes"])
+            write_money(sheet.cell(row, 8), item["outstanding"])
+            write_money(sheet.cell(row, 9), item["expenses"])
+            write_money(sheet.cell(row, 10), item["net"], bold=True, colour=RED if item["net"] < 0 else GREEN)
+            write_text(sheet.cell(row, 11), item["notes"])
             for column in range(1, len(headers) + 1):
                 paint_data_cell(sheet.cell(row, column), row)
             row += 1
         last = row - 1
-    finish_sheet(sheet, header, last, len(headers), [28, 32, 14, 12, 22, 16, 16, 16, 16, 36])
+    finish_sheet(sheet, header, last, len(headers), [28, 32, 14, 12, 22, 16, 16, 16, 16, 16, 36])
 
     tenants = book.create_sheet("Tenants")
     headers = ["Property", "Tenant", "Last payment", "Amount", "Last invoice", "Invoice total"]

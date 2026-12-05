@@ -42,6 +42,17 @@ Start every session with `git status`, `git log --oneline -5`, and `git fetch` i
 
 Never run `git checkout -- <file>`, `git reset --hard`, `git restore`, or `git stash drop` on a file you did not change.
 
+## The books file
+
+`data/rental_data.json` is the books. `normalize()` keeps every key that is already there and fills in the ones it needs, and `save_data()` writes the whole document. Reading a file never rewrites it.
+
+Keys a save must keep: `properties`, `income`, `expenses`, `maintenance`, `invoices`, `contacts`, `recurring`, `activity`, `settings`, `auth`, and `demo_seed`.
+
+- Income has `status` `received` or `outstanding`; an expense has `paid` or `outstanding`. A row written before 1.6.0 has no status and counts as received or paid. Outstanding money stays inside every existing total; the received and outstanding figures sit beside it.
+- `recurring` holds rules, not transactions. `apply_recurring()` runs on the signed-in dashboard only. It creates the missing months up to today, stores `<rule id>:<YYYY-MM>` in `recurring_key`, and never creates a future month.
+- `contacts` holds `{id, name, role, phone, email, notes}` with role `Tenant`, `Vendor`, or `Both`. A typed tenant or vendor name is saved by itself.
+- `activity` is the newest 200 changes, shown newest first. It never holds a password, a reset token, or a hash.
+
 ## Commands
 
 ```bash

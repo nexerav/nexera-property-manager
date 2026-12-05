@@ -8,9 +8,10 @@ Self-hosted property books for landlords. Powered by Nexera Ventures.
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, send_file
 from functools import wraps
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from xml.sax.saxutils import escape
+import calendar
 import hmac
 import os
 import json
@@ -171,6 +172,15 @@ ISSUE_TYPES = [
 ]
 MAINT_STATUSES = ["Open", "In progress", "Done"]
 URGENCIES = ["Low", "Medium", "High", "Emergency"]
+# Money is either there or still owed. An older row has no status and behaves as
+# if it were received, or paid.
+INCOME_STATUSES = ["received", "outstanding"]
+EXPENSE_STATUSES = ["paid", "outstanding"]
+CONTACT_ROLES = ["Tenant", "Vendor", "Both"]
+RECURRING_KINDS = ["income", "expense"]
+# The history is short on purpose. It is not an audit log.
+ACTIVITY_LIMIT = 200
+ACTIVITY_SHOWN = 30
 
 
 def login_required(f):
@@ -210,6 +220,14 @@ def new_id():
 def clean(value, limit):
     text = "" if value is None else str(value).strip()
     return text[:limit]
+
+
+def read_flag(value, default=True):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def valid_date(value):
@@ -282,6 +300,9 @@ def seed_data():
         "expenses": [],
         "maintenance": [],
         "invoices": [],
+        "contacts": [],
+        "recurring": [],
+        "activity": [],
         "settings": empty_settings(),
     }
 
@@ -294,6 +315,9 @@ def normalize(data):
     data.setdefault("expenses", [])
     data.setdefault("maintenance", [])
     data.setdefault("invoices", [])
+    data.setdefault("contacts", [])
+    data.setdefault("recurring", [])
+    data.setdefault("activity", [])
     if not isinstance(data.get("settings"), dict):
         data["settings"] = {}
     for key in empty_settings():
@@ -314,12 +338,19 @@ def normalize(data):
         if entry.get("income_type") not in INCOME_TYPES:
             entry["income_type"] = "Rent"
         entry.setdefault("recovery_category", "")
+        # A row written before 1.6.0 has no status and counts as money received.
+        if entry.get("status") not in INCOME_STATUSES:
+            entry["status"] = "received"
+        entry.setdefault("recurring_key", "")
 
     for entry in data["expenses"]:
         entry.setdefault("description", "")
         entry.setdefault("vendor", "")
         entry.setdefault("date", "")
         entry.setdefault("category", "Other")
+        if entry.get("status") not in EXPENSE_STATUSES:
+            entry["status"] = "paid"
+        entry.setdefault("recurring_key", "")
 
     for entry in data["maintenance"]:
         entry.setdefault("description", "")
@@ -346,6 +377,41 @@ def normalize(data):
         invoice.setdefault("line_items", [])
         if invoice.get("status") not in INVOICE_STATUSES:
             invoice["status"] = "Draft"
+
+    for contact in data["contacts"]:
+        contact.setdefault("name", "")
+        contact.setdefault("phone", "")
+        contact.setdefault("email", "")
+        contact.setdefault("notes", "")
+        if contact.get("role") not in CONTACT_ROLES:
+            contact["role"] = "Tenant"
+
+    for rule in data["recurring"]:
+        rule.setdefault("description", "")
+        rule.setdefault("tenant", "")
+        rule.setdefault("vendor", "")
+        rule.setdefault("recovery_category", "")
+        rule.setdefault("start", "")
+        rule.setdefault("end", "")
+        rule.setdefault("property_id", "")
+        rule["active"] = bool(rule.get("active", True))
+        if rule.get("kind") not in RECURRING_KINDS:
+            rule["kind"] = "income"
+        try:
+            day = int(rule.get("day_of_month") or 1)
+        except (TypeError, ValueError):
+            day = 1
+        rule["day_of_month"] = min(max(day, 1), 28)
+        if rule["kind"] == "income" and rule.get("income_type") not in INCOME_TYPES:
+            rule["income_type"] = "Rent"
+        if rule["kind"] == "expense" and not rule.get("category"):
+            rule["category"] = "Other"
+
+    for line in data["activity"]:
+        line.setdefault("at", "")
+        line.setdefault("action", "edit")
+        line.setdefault("area", "")
+        line.setdefault("label", "")
     return data
 
 
@@ -575,6 +641,144 @@ def find_item(items, item_id):
 
 def property_exists(data, property_id):
     return find_item(data["properties"], property_id) is not None
+
+
+def property_name(data, property_id):
+    prop = find_item(data["properties"], property_id)
+    return (prop or {}).get("name") or "Property"
+
+
+def utc_stamp():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def record_activity(data, action, area, label):
+    """Keep a short local history of what changed.
+
+    Never pass a password, a reset token, or a hash in the label.
+    """
+    lines = data.setdefault("activity", [])
+    lines.append({
+        "id": new_id(),
+        "at": utc_stamp(),
+        "action": action,
+        "area": area,
+        "label": clean(label, 160),
+    })
+    if len(lines) > ACTIVITY_LIMIT:
+        del lines[: len(lines) - ACTIVITY_LIMIT]
+
+
+def remember_contact(data, name, role):
+    """Save a typed tenant or vendor name so it can be picked next time.
+
+    The same name saved under the other role becomes Both.
+    """
+    name = clean(name, 120)
+    if not name:
+        return None
+    wanted = name.casefold()
+    for contact in data.get("contacts") or []:
+        if (contact.get("name") or "").strip().casefold() == wanted:
+            if contact.get("role") != role:
+                contact["role"] = "Both"
+            return contact
+    contact = {
+        "id": new_id(),
+        "name": name,
+        "role": role,
+        "phone": "",
+        "email": "",
+        "notes": "",
+    }
+    data.setdefault("contacts", []).append(contact)
+    return contact
+
+
+def recurring_dates(rule, today):
+    """The dates a rule is due for, from its start through today.
+
+    A day_of_month past the end of a short month falls on the last day of that
+    month. A future month is never returned.
+    """
+    start_value = rule.get("start") or ""
+    if not valid_date(start_value):
+        return []
+    start_date = datetime.strptime(start_value, "%Y-%m-%d").date()
+    end_value = rule.get("end") or ""
+    end_date = datetime.strptime(end_value, "%Y-%m-%d").date() if valid_date(end_value) else None
+    day = int(rule.get("day_of_month") or 1)
+    if start_date > today:
+        return []
+    dates = []
+    year, month = start_date.year, start_date.month
+    while (year, month) <= (today.year, today.month):
+        last_day = calendar.monthrange(year, month)[1]
+        when = date(year, month, min(day, last_day))
+        if when >= start_date and when <= today:
+            if end_date is None or when <= end_date:
+                dates.append(when)
+        month += 1
+        if month == 13:
+            month = 1
+            year += 1
+    return dates
+
+
+def apply_recurring(data, today=None):
+    """Create the missing rows for the active rules. Returns how many were added.
+
+    A row remembers its rule and month in recurring_key, so a second load cannot
+    create the same row again.
+    """
+    today = today or datetime.now().date()
+    taken = set()
+    for row in data["income"] + data["expenses"]:
+        key = row.get("recurring_key")
+        if key:
+            taken.add(key)
+    added = 0
+    for rule in data.get("recurring") or []:
+        if not rule.get("active"):
+            continue
+        if not property_exists(data, rule.get("property_id")):
+            continue
+        kind = rule.get("kind")
+        amount = rule.get("amount")
+        if kind not in RECURRING_KINDS or amount in (None, ""):
+            continue
+        for when in recurring_dates(rule, today):
+            key = f"{rule.get('id')}:{when.strftime('%Y-%m')}"
+            if key in taken:
+                continue
+            taken.add(key)
+            if kind == "income":
+                data["income"].append({
+                    "id": new_id(),
+                    "property_id": rule.get("property_id"),
+                    "amount": amount,
+                    "date": when.isoformat(),
+                    "description": rule.get("description") or "Recurring income",
+                    "tenant": rule.get("tenant") or "",
+                    "income_type": rule.get("income_type") or "Rent",
+                    "recovery_category": rule.get("recovery_category") or "",
+                    "status": "outstanding",
+                    "recurring_key": key,
+                })
+            else:
+                data["expenses"].append({
+                    "id": new_id(),
+                    "property_id": rule.get("property_id"),
+                    "amount": amount,
+                    "date": when.isoformat(),
+                    "description": rule.get("description") or "Recurring expense",
+                    "category": rule.get("category") or "Other",
+                    "vendor": rule.get("vendor") or "",
+                    "status": "outstanding",
+                    "recurring_key": key,
+                })
+            added += 1
+    return added
 
 
 def request_period():
@@ -998,11 +1202,24 @@ def logout():
 @login_required
 def dashboard():
     brand = page_brand()
+    # The signed-in dashboard is the only place a recurring rule turns into rows.
+    # It writes, so it takes the same lock as every other write. A rule that
+    # cannot get the lock is picked up on the next load.
+    if _data_lock.acquire(timeout=2):
+        try:
+            data = load_data()
+            if apply_recurring(data):
+                save_data(data)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+        finally:
+            _data_lock.release()
     return render_template(
         "dashboard.html",
         logo=brand["logo"],
         organisation_name=brand["organisation_name"],
         allow_password_change=reset_allowed(),
+        activity_limit=ACTIVITY_SHOWN,
         **brand_context(),
     )
 
@@ -1018,6 +1235,10 @@ def api_options():
         "issue_types": ISSUE_TYPES,
         "maintenance_statuses": MAINT_STATUSES,
         "urgencies": URGENCIES,
+        "income_statuses": INCOME_STATUSES,
+        "expense_statuses": EXPENSE_STATUSES,
+        "contact_roles": CONTACT_ROLES,
+        "recurring_kinds": RECURRING_KINDS,
     })
 
 
@@ -1041,6 +1262,16 @@ def api_summary():
     total_expenses = round(sum(row["amount"] for row in expense_rows), 2)
     rent = round(sum(row["amount"] for row in income_rows if row.get("income_type") == "Rent"), 2)
     other_income = round(total_income - rent, 2)
+    # Outstanding money stays inside every existing total. These are extra
+    # figures beside it, not a filter on it.
+    income_outstanding = round(sum(
+        row["amount"] for row in income_rows if row.get("status") == "outstanding"
+    ), 2)
+    expenses_outstanding = round(sum(
+        row["amount"] for row in expense_rows if row.get("status") == "outstanding"
+    ), 2)
+    income_received = round(total_income - income_outstanding, 2)
+    expenses_paid = round(total_expenses - expenses_outstanding, 2)
 
     by_property = []
     for prop in data["properties"]:
@@ -1075,9 +1306,13 @@ def api_summary():
     ]
     return jsonify({
         "income": total_income,
+        "income_received": income_received,
+        "income_outstanding": income_outstanding,
         "rent": rent,
         "other_income": other_income,
         "expenses": total_expenses,
+        "expenses_paid": expenses_paid,
+        "expenses_outstanding": expenses_outstanding,
         "net": round(total_income - total_expenses, 2),
         "properties": len(properties),
         "open_maintenance": len(open_jobs),
@@ -1114,6 +1349,7 @@ def api_properties():
         "notes": clean(body.get("notes"), 2000),
     }
     data["properties"].append(prop)
+    record_activity(data, "add", "properties", prop["name"])
     save_data(data)
     return jsonify(prop), 201
 
@@ -1133,6 +1369,7 @@ def api_property(property_id):
         data["expenses"] = [item for item in data["expenses"] if item.get("property_id") != property_id]
         data["maintenance"] = [item for item in data["maintenance"] if item.get("property_id") != property_id]
         data["invoices"] = [item for item in data["invoices"] if item.get("property_id") != property_id]
+        record_activity(data, "delete", "properties", prop.get("name") or "Property")
         save_data(data)
         return jsonify({"message": "Property deleted"})
 
@@ -1155,6 +1392,7 @@ def api_property(property_id):
         prop["monthly_rent"] = rent
     if "notes" in body:
         prop["notes"] = clean(body.get("notes"), 2000)
+    record_activity(data, "edit", "properties", prop["name"])
     save_data(data)
     return jsonify(prop)
 
@@ -1212,14 +1450,25 @@ def api_income():
     recovery, recovery_error = read_recovery(body, income_type)
     if recovery_error:
         return jsonify({"error": recovery_error}), 400
+    status = body.get("status") or "received"
+    if status not in INCOME_STATUSES:
+        return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
     entry = {
         "id": new_id(),
         **fields,
         "tenant": clean(body.get("tenant"), 120),
         "income_type": income_type,
         "recovery_category": recovery,
+        "status": status,
     }
     data["income"].append(entry)
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(
+        data,
+        "add",
+        "income",
+        f"{entry['income_type']}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry), 201
 
@@ -1234,10 +1483,24 @@ def api_income_item(entry_id):
         return jsonify({"error": "Income record not found"}), 404
     if request.method == "DELETE":
         data["income"] = [item for item in data["income"] if item["id"] != entry_id]
+        record_activity(
+            data,
+            "delete",
+            "income",
+            f"{entry.get('income_type') or 'Income'}, {property_name(data, entry.get('property_id'))}, {labels.format_zar(entry.get('amount') or 0)}",
+        )
         save_data(data)
         return jsonify({"message": "Income deleted"})
 
     body = payload()
+    # Marking money received from the table sends only the new status.
+    if set(body.keys()) == {"status"}:
+        if body.get("status") not in INCOME_STATUSES:
+            return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
+        entry["status"] = body["status"]
+        save_data(data)
+        return jsonify(entry)
+
     fields, error = read_transaction(body, entry)
     if error:
         return jsonify({"error": error}), 400
@@ -1249,10 +1512,21 @@ def api_income_item(entry_id):
     recovery, recovery_error = read_recovery(body, income_type)
     if recovery_error:
         return jsonify({"error": recovery_error}), 400
+    status = body.get("status", entry.get("status"))
+    if status not in INCOME_STATUSES:
+        return jsonify({"error": "Choose whether this money is received or still outstanding"}), 400
     entry.update(fields)
     entry["tenant"] = clean(body.get("tenant", entry.get("tenant")), 120)
     entry["income_type"] = income_type
     entry["recovery_category"] = recovery
+    entry["status"] = status
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(
+        data,
+        "edit",
+        "income",
+        f"{entry['income_type']}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry)
 
@@ -1283,13 +1557,24 @@ def api_expenses():
     category = clean(body.get("category") or "Other", 80)
     if not category:
         return jsonify({"error": "Choose a category"}), 400
+    status = body.get("status") or "paid"
+    if status not in EXPENSE_STATUSES:
+        return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
     entry = {
         "id": new_id(),
         **fields,
         "category": category,
         "vendor": clean(body.get("vendor"), 120),
+        "status": status,
     }
     data["expenses"].append(entry)
+    remember_contact(data, entry["vendor"], "Vendor")
+    record_activity(
+        data,
+        "add",
+        "expenses",
+        f"{labels.category_label(entry['category'])}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry), 201
 
@@ -1307,10 +1592,24 @@ def api_expense_item(entry_id):
         for job in data["maintenance"]:
             if job.get("expense_id") == entry_id:
                 job["expense_id"] = None
+        record_activity(
+            data,
+            "delete",
+            "expenses",
+            f"{labels.category_label(entry.get('category') or 'Other')}, {property_name(data, entry.get('property_id'))}, {labels.format_zar(entry.get('amount') or 0)}",
+        )
         save_data(data)
         return jsonify({"message": "Expense deleted"})
 
     body = payload()
+    # Marking a bill paid from the table sends only the new status.
+    if set(body.keys()) == {"status"}:
+        if body.get("status") not in EXPENSE_STATUSES:
+            return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
+        entry["status"] = body["status"]
+        save_data(data)
+        return jsonify(entry)
+
     fields, error = read_transaction(body, entry)
     if error:
         return jsonify({"error": error}), 400
@@ -1319,11 +1618,209 @@ def api_expense_item(entry_id):
     category = clean(body.get("category", entry.get("category")), 80)
     if not category:
         return jsonify({"error": "Choose a category"}), 400
+    status = body.get("status", entry.get("status"))
+    if status not in EXPENSE_STATUSES:
+        return jsonify({"error": "Choose whether this is paid or still outstanding"}), 400
     entry.update(fields)
     entry["category"] = category
     entry["vendor"] = clean(body.get("vendor", entry.get("vendor")), 120)
+    entry["status"] = status
+    remember_contact(data, entry["vendor"], "Vendor")
+    record_activity(
+        data,
+        "edit",
+        "expenses",
+        f"{labels.category_label(entry['category'])}, {property_name(data, entry['property_id'])}, {labels.format_zar(entry['amount'])}",
+    )
     save_data(data)
     return jsonify(entry)
+
+
+def read_contact(body, existing=None):
+    current = existing or {}
+    name = clean(body.get("name", current.get("name", "")), 120)
+    if not name:
+        return None, "Enter a name"
+    role = body.get("role", current.get("role", "Tenant"))
+    if role not in CONTACT_ROLES:
+        return None, "Choose tenant, vendor, or both"
+    return {
+        "name": name,
+        "role": role,
+        "phone": clean(body.get("phone", current.get("phone", "")), 40),
+        "email": clean(body.get("email", current.get("email", "")), 120),
+        "notes": clean(body.get("notes", current.get("notes", "")), 500),
+    }, None
+
+
+@app.route("/api/activity")
+@login_required
+@uses_data
+def api_activity():
+    data = load_data()
+    return jsonify(list(reversed(data["activity"]))[:ACTIVITY_SHOWN])
+
+
+@app.route("/api/contacts", methods=["GET", "POST"])
+@login_required
+@uses_data
+def api_contacts():
+    data = load_data()
+    if request.method == "GET":
+        rows = sorted(
+            data["contacts"],
+            key=lambda contact: ((contact.get("name") or "").casefold(), contact.get("id") or ""),
+        )
+        return jsonify(rows)
+
+    fields, error = read_contact(payload())
+    if error:
+        return jsonify({"error": error}), 400
+    entry = {"id": new_id(), **fields}
+    data["contacts"].append(entry)
+    record_activity(data, "add", "contacts", f"{entry['role']}, {entry['name']}")
+    save_data(data)
+    return jsonify(entry), 201
+
+
+@app.route("/api/contacts/<contact_id>", methods=["PUT", "DELETE"])
+@login_required
+@uses_data
+def api_contact_item(contact_id):
+    data = load_data()
+    contact = find_item(data["contacts"], contact_id)
+    if contact is None:
+        return jsonify({"error": "Contact not found"}), 404
+    if request.method == "DELETE":
+        # Deleting a contact never touches income, expenses, or invoices.
+        data["contacts"] = [item for item in data["contacts"] if item["id"] != contact_id]
+        record_activity(data, "delete", "contacts", contact.get("name") or "Contact")
+        save_data(data)
+        return jsonify({"message": "Contact deleted"})
+
+    fields, error = read_contact(payload(), contact)
+    if error:
+        return jsonify({"error": error}), 400
+    contact.update(fields)
+    record_activity(data, "edit", "contacts", f"{contact['role']}, {contact['name']}")
+    save_data(data)
+    return jsonify(contact)
+
+
+def read_recurring(body, data, existing=None):
+    current = existing or {}
+    kind = body.get("kind", current.get("kind", "income"))
+    if kind not in RECURRING_KINDS:
+        return None, "Choose income or expense"
+    property_id = body.get("property_id") or current.get("property_id")
+    if not property_id or not property_exists(data, property_id):
+        return None, "Choose a property"
+    amount = money(body.get("amount", current.get("amount")))
+    if amount is None:
+        return None, "Amount must be zero or more"
+    raw_day = body.get("day_of_month", current.get("day_of_month", 1))
+    try:
+        day = int(raw_day)
+    except (TypeError, ValueError):
+        return None, "Choose a day of the month"
+    if day < 1 or day > 28:
+        return None, "Choose a day from 1 to 28"
+    start = body.get("start", current.get("start")) or datetime.now().strftime("%Y-%m-%d")
+    if not valid_date(start):
+        return None, "Use a real start date"
+    end = body.get("end", current.get("end")) or ""
+    if end and not valid_date(end):
+        return None, "Use a real end date"
+    if end and end < start:
+        return None, "The end date is before the start date"
+    rule = {
+        "kind": kind,
+        "property_id": property_id,
+        "amount": amount,
+        "day_of_month": day,
+        "start": start,
+        "end": end,
+        "active": read_flag(body.get("active"), current.get("active", True)),
+        "description": clean(body.get("description", current.get("description", "")), 200),
+    }
+    if kind == "income":
+        income_type = body.get("income_type", current.get("income_type", "Rent"))
+        if income_type not in INCOME_TYPES:
+            return None, "Choose an income type"
+        recovery = clean(body.get("recovery_category", current.get("recovery_category", "")), 80)
+        if income_type == "Recovery" and recovery not in RECOVERY_CATEGORIES:
+            return None, "Choose a recovery type"
+        if income_type != "Recovery":
+            recovery = ""
+        rule["income_type"] = income_type
+        rule["recovery_category"] = recovery
+        rule["tenant"] = clean(body.get("tenant", current.get("tenant", "")), 120)
+    else:
+        rule["category"] = clean(body.get("category", current.get("category", "Other")) or "Other", 80)
+        rule["vendor"] = clean(body.get("vendor", current.get("vendor", "")), 120)
+    return rule, None
+
+
+@app.route("/api/recurring", methods=["GET", "POST"])
+@login_required
+@uses_data
+def api_recurring():
+    data = load_data()
+    if request.method == "GET":
+        rows = sorted(
+            data["recurring"],
+            key=lambda rule: (rule.get("start") or "", rule.get("id") or ""),
+            reverse=True,
+        )
+        return jsonify(rows)
+
+    rule, error = read_recurring(payload(), data)
+    if error:
+        return jsonify({"error": error}), 400
+    entry = {"id": new_id(), **rule}
+    data["recurring"].append(entry)
+    record_activity(
+        data,
+        "add",
+        "recurring",
+        f"{rule['kind'].title()} rule, {property_name(data, rule['property_id'])}, {labels.format_zar(rule['amount'])}",
+    )
+    save_data(data)
+    return jsonify(entry), 201
+
+
+@app.route("/api/recurring/<rule_id>", methods=["PUT", "DELETE"])
+@login_required
+@uses_data
+def api_recurring_item(rule_id):
+    data = load_data()
+    rule = find_item(data["recurring"], rule_id)
+    if rule is None:
+        return jsonify({"error": "Recurring rule not found"}), 404
+    if request.method == "DELETE":
+        # Deleting a rule leaves the rows it already created alone.
+        data["recurring"] = [item for item in data["recurring"] if item["id"] != rule_id]
+        record_activity(
+            data,
+            "delete",
+            "recurring",
+            f"Rule, {property_name(data, rule.get('property_id'))}, {labels.format_zar(rule.get('amount') or 0)}",
+        )
+        save_data(data)
+        return jsonify({"message": "Recurring rule deleted"})
+
+    updated, error = read_recurring(payload(), data, rule)
+    if error:
+        return jsonify({"error": error}), 400
+    rule.update(updated)
+    record_activity(
+        data,
+        "edit",
+        "recurring",
+        f"Rule, {property_name(data, rule['property_id'])}, {labels.format_zar(rule['amount'])}",
+    )
+    save_data(data)
+    return jsonify(rule)
 
 
 def read_maintenance(body, existing=None):
@@ -1396,6 +1893,7 @@ def api_maintenance():
         return jsonify({"error": "Property not found"}), 400
     entry = {"id": new_id(), "expense_id": None, **fields}
     data["maintenance"].append(entry)
+    record_activity(data, "add", "maintenance", entry["description"])
     save_data(data)
     return jsonify(entry), 201
 
@@ -1410,6 +1908,7 @@ def api_maintenance_item(entry_id):
         return jsonify({"error": "Maintenance request not found"}), 404
     if request.method == "DELETE":
         data["maintenance"] = [item for item in data["maintenance"] if item["id"] != entry_id]
+        record_activity(data, "delete", "maintenance", entry.get("description") or "Maintenance request")
         save_data(data)
         return jsonify({"message": "Maintenance request deleted"})
 
@@ -1419,6 +1918,7 @@ def api_maintenance_item(entry_id):
         if body.get("status") not in MAINT_STATUSES:
             return jsonify({"error": "Choose a status"}), 400
         entry["status"] = body["status"]
+        record_activity(data, "edit", "maintenance", f"{entry.get('description') or 'Request'} is {entry['status']}")
         save_data(data)
         return jsonify(entry)
 
@@ -1428,6 +1928,7 @@ def api_maintenance_item(entry_id):
     if not property_exists(data, fields["property_id"]):
         return jsonify({"error": "Property not found"}), 400
     entry.update(fields)
+    record_activity(data, "edit", "maintenance", entry["description"])
     save_data(data)
     return jsonify(entry)
 
@@ -1453,9 +1954,16 @@ def api_maintenance_expense(entry_id):
         "category": "Repairs",
         "description": clean(entry.get("description") or "Maintenance", 500),
         "vendor": entry.get("vendor") or "",
+        "status": "paid",
     }
     data["expenses"].append(expense)
     entry["expense_id"] = expense["id"]
+    record_activity(
+        data,
+        "add",
+        "expenses",
+        f"Repairs, {property_name(data, expense['property_id'])}, {labels.format_zar(expense['amount'])}",
+    )
     save_data(data)
     return jsonify(expense), 201
 
@@ -1548,6 +2056,8 @@ def api_invoices():
         return jsonify({"error": error}), 400
     entry = {"id": new_id(), "number": next_invoice_number(data), **fields}
     data["invoices"].append(entry)
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(data, "add", "invoices", f"{entry['number']}, {entry['tenant']}, {labels.format_zar(entry['total'])}")
     save_data(data)
     return jsonify(entry), 201
 
@@ -1562,6 +2072,7 @@ def api_invoice_item(invoice_id):
         return jsonify({"error": "Invoice not found"}), 404
     if request.method == "DELETE":
         data["invoices"] = [item for item in data["invoices"] if item["id"] != invoice_id]
+        record_activity(data, "delete", "invoices", entry.get("number") or "Invoice")
         save_data(data)
         return jsonify({"message": "Invoice deleted"})
     fields, error = read_invoice(payload(), data, entry)
@@ -1570,6 +2081,8 @@ def api_invoice_item(invoice_id):
     number = entry.get("number")
     entry.clear()
     entry.update({"id": invoice_id, "number": number, **fields})
+    remember_contact(data, entry["tenant"], "Tenant")
+    record_activity(data, "edit", "invoices", f"{number}, {entry['tenant']}, {labels.format_zar(entry['total'])}")
     save_data(data)
     return jsonify(entry)
 
@@ -1722,6 +2235,21 @@ def logo():
     return send_file(path)
 
 
+@app.route("/api/backup")
+@login_required
+@uses_data
+def api_backup():
+    """The books file itself, for a copy or to move to another computer.
+
+    It holds the password hash, so it is never public. It holds no environment
+    value: SECRET_KEY, APP_PASSWORD, and the SMTP settings live outside it.
+    """
+    data = load_data()
+    blob = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+    name = "nexera-books-" + datetime.now().strftime("%Y-%m-%d") + ".json"
+    return send_download(BytesIO(blob), name, "application/json")
+
+
 @app.route("/api/logo", methods=["POST"])
 @login_required
 @uses_data
@@ -1745,6 +2273,7 @@ def upload_logo():
         handle.write(blob)
     data = load_data()
     data["settings"]["logo"] = filename
+    record_activity(data, "edit", "settings", "Logo updated")
     save_data(data)
     return jsonify({"logo": filename})
 
@@ -1760,6 +2289,7 @@ def remove_logo():
             os.remove(old)
     data = load_data()
     data["settings"]["logo"] = ""
+    record_activity(data, "delete", "settings", "Logo removed")
     save_data(data)
     return jsonify({"logo": False})
 
@@ -1772,6 +2302,7 @@ def api_settings():
     if request.method == "GET":
         return jsonify(public_settings(data))
     data["settings"] = read_settings(payload(), data.get("settings"))
+    record_activity(data, "edit", "settings", "Organisation details saved")
     save_data(data)
     return jsonify(public_settings(data))
 
@@ -1797,6 +2328,8 @@ def api_password():
     problem = auth.apply_new_password(data, new_password, INSECURE_PASSWORDS)
     if problem:
         return jsonify({"error": problem}), 400
+    # The password itself, and its hash, never go into the history.
+    record_activity(data, "edit", "password", "Password changed")
     save_data(data)
     return jsonify({"ok": True})
 
