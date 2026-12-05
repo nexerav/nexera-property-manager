@@ -7,22 +7,24 @@
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <style>
-        body { font-family: system-ui, sans-serif; color: #1a202c; margin: 0; background: #f5f7fa; }
-        .sheet { max-width: 800px; margin: 1.5rem auto; background: white; padding: 2rem; border-radius: 8px; }
+        body { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: #0f172a; margin: 0; background: #f1f5f9; }
+        .sheet { max-width: 800px; margin: 1.5rem auto; background: white; padding: 2rem; border-radius: 12px; border-top: 3px solid #0f766e; }
         header { display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
         img { max-height: 64px; max-width: 180px; }
-        h1 { margin: 0; color: #1a365d; font-size: 1.4rem; }
+        h1 { margin: 0; color: #0f172a; font-size: 1.4rem; letter-spacing: -0.01em; }
         table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
         th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #e2e8f0; }
+        th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #2d3748; border-bottom-color: #cbd5e0; }
         .num, .invoice-no { text-align: right; white-space: nowrap; }
         .invoice-no { text-align: left; }
         .actions { margin-top: 1.5rem; display: flex; gap: 0.5rem; }
-        button { font: inherit; padding: 0.5rem 0.8rem; border-radius: 4px; border: none; cursor: pointer; }
-        .print { background: #2b6cb0; color: white; text-decoration: none; display: inline-block; }
+        button { font: inherit; padding: 0.5rem 0.8rem; border-radius: 8px; border: none; cursor: pointer; }
+        .print { background: #0f766e; color: white; text-decoration: none; display: inline-block; font-weight: 600; }
+        .print-quiet { background: white; color: #0f766e; border: 1px solid #99f6e4; }
         .muted { color: #2d3748; white-space: pre-line; }
-        .locked { background: #edf2f7; color: #4a5568; border: 1px dashed #a0aec0; cursor: not-allowed; text-decoration: none; display: inline-block; }
-        .premium-tag { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.4rem; border-radius: 999px; background: #e2e8f0; color: #2d3748; font-size: 0.68rem; letter-spacing: 0.03em; text-transform: uppercase; }
-        .back { background: white; color: #1a365d; border: 1px solid #cbd5e0; text-decoration: none; padding: 0.5rem 0.8rem; border-radius: 4px; }
+        .locked { background: #eef2f7; color: #5f6b7a; border: 1px dashed #a0aec0; cursor: not-allowed; text-decoration: none; display: inline-block; }
+        .premium-tag { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.4rem; border-radius: 999px; background: #e2e8f0; color: #0f172a; font-size: 0.68rem; letter-spacing: 0.03em; text-transform: uppercase; }
+        .back { background: white; color: #0f172a; border: 1px solid #cbd5e0; text-decoration: none; padding: 0.5rem 0.8rem; border-radius: 8px; }
         @media print { .actions { display: none; } body { background: white; } .sheet { margin: 0; } }
     </style>
 </head>
@@ -73,8 +75,8 @@
         {% if org.payment_details %}<p><strong>Payment details</strong><br><span class="muted">{{ org.payment_details }}</span></p>{% endif %}
         <div class="actions">
             <button type="button" class="print" onclick="window.print()">Print</button>
-            <a class="print" href="/invoices/{{ invoice.id }}/pdf">Download PDF</a>
-            <a class="print" href="/invoices/{{ invoice.id }}/xlsx">Export Excel</a>
+            <a class="print print-quiet" href="/invoices/{{ invoice.id }}/pdf">Download PDF</a>
+            <a class="print print-quiet" href="/invoices/{{ invoice.id }}/xlsx">Export Excel</a>
             <a class="locked" href="{{ waitlist_url }}" rel="noopener noreferrer" title="{{ premium_description }}">Email invoice <span class="premium-tag">Premium</span></a>
             <a class="back" href="/">Back</a>
         </div>

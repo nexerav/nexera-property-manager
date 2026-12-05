@@ -1,5 +1,17 @@
 # Agent log
 
+## 2026-12-05 later
+
+What changed: Proposed and built a theme for 1.6.0 on branch `release/1.6.0`: slate and teal, a white app bar with a hairline, teal as the only accent, tabular figures for money, and quiet Delete buttons that go solid red only when armed. `static/css/app.css` now carries every colour as a token. New `static/css/auth.css` replaces the seven inline `<style>` blocks on the standalone pages. `templates/invoice.html` and the chart colours in `static/js/app.js` follow the same tokens. `docs/DESIGN-1.6.0.md` records the palette with measured contrast.
+
+Why: `docs/PLAN-1.6.0.md` step 0 wanted a Figma file and none exists, so no design source was available for step 2. The owner asked for a new design on 2026-12-05.
+
+Files: static/css/app.css, static/css/auth.css, templates/login.html, forgot.html, reset.html, setup.html, desktop_reset.html, quit.html, invoice.html, static/js/app.js, docs/DESIGN-1.6.0.md, progress.md, docs/AGENT_LOG.md.
+
+Verification: every colour pair computed against WCAG 2.1 and all clear AA for normal text; the dimmed Premium text was moved from `#64748b` to `#5f6b7a` after it measured 4.23:1. Suite on Python 3.11 gave 22 passed, 1 skipped, and the known `node` error a pristine checkout also gives. Rendered in headless Chrome against a `DEMO_MODE=1` copy at 1440px and 430px: sign in, overview, money, settings, an invoice, and the Premium notice.
+
+Open items: steps 3 to 12 of `docs/PLAN-1.6.0.md`, the five bookkeeping additions, are not started. The theme is accepted and on `main`.
+
 ## 2026-12-05
 
 What changed: Wrote the 1.6.0 plan into `docs/PLAN-1.6.0.md`, word for word as it was drafted, with a status header that says it is not started and blocked at step 0 because no Figma file is named. Pointed `progress.md` and `AGENTS.md` at it, so the next session finds the plan in the two files it reads first. Corrected the machine facts those files still had from 2026-11-26: the workbench is on `nexerav`, `origin` is the `github-pm` alias with this repository's own deploy key, `/opt/nexera-demo/app` also carries the guessed theme, and the test command that works on `nexerav` is the one inside the `nexera-demo-demo` image.
