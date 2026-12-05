@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Free self-hosted property manager. Flask serves the pages and the JSON file is the books. **Read `progress.md` first** for what is live. GitHub is `nexerav/nexera-property-manager`. The public pages are the [README](README.md). This file is where to edit.
+Free self-hosted property manager. Flask serves the pages and the JSON file is the books. **Read `progress.md` first** for what is live, then `docs/PLAN-1.6.0.md` when the task is 1.6.0. GitHub is `nexerav/nexera-property-manager`. The public pages are the [README](README.md). This file is where to edit.
 
 This is not the Lochaitis Trust ledger (`lt.nexerav.com`, `dev.nexerav.com`), not the Nexera P/L (`pl.nexerav.com`), and not NxtDoor. Do not apply their rules or edit their folders from here. The ledger moves last.
 
@@ -14,13 +14,15 @@ The machine that stays is the home server `nexerav` (`192.168.68.100`). Edit the
 ~/work/nexera-property-manager
 ```
 
-on `nexerav`. The remote must stay `git@github.com:nexerav/nexera-property-manager.git`. A push updates GitHub. A push does not restart the demo.
+on `nexerav`. **A push from `nexerav` is refused on 2026-12-05.** The keys in `~/.ssh` are deploy keys, each bound to one other repository: `nexerav_github` answers as `nexerav/nexerav.com`, `github-pl` as `nexerav/nexera-pl-manager`, and so on. None of them has write on this repository, and `git push` returns `Permission to nexerav/nexera-property-manager.git denied to deploy key`. A GitHub deploy key serves one repository only, so `nexerav_github.pub` cannot be added here: GitHub answers "key already in use". Plain `git@github.com` has no key on that machine.
 
-On 2026-11-26 that workbench clone exists only on the rented server, and `nexerav` has no GitHub SSH key, so a push from the home server is refused. Add a key on `nexerav` and clone there before the rented server is cancelled. Do not copy the rented server's private key onto the home server.
+This repository has its own key, `~/.ssh/nexera_pm_github.pub`, and the `github-pm` host alias in `~/.ssh/config` uses it. `origin` is `git@github-pm:nexerav/nexera-property-manager.git`. The key is not registered on GitHub yet, so `ssh -T git@github-pm` says `Permission denied (publickey)`. Add that `.pub` under Settings, Deploy keys, with **Allow write access** ticked, then `git push origin main`. Until then, a commit made on `nexerav` stays on `nexerav`, which is why a plan written there must also be pushed from a machine that can push. A push updates GitHub. A push does not restart the demo.
+
+The workbench clone is on `nexerav` at `~/work/nexera-property-manager`. Do not copy another machine's private key onto the home server.
 
 ## Where the running copies are
 
-These are on the home server `nexerav` (`192.168.68.100`). Cloudflare Tunnel `nexerav-home` publishes the names. Do not start a coding session in these directories. Do not commit on the home server.
+These are on the home server `nexerav` (`192.168.68.100`). Cloudflare Tunnel `nexerav-home` publishes the names. Do not start a coding session in these directories. Do not commit in them; the workbench above is the only place a commit comes from.
 
 | What | Public name | Directory on the home server |
 |---|---|---|
@@ -47,6 +49,15 @@ python3 -m pip install -r requirements.txt
 python3 -m unittest tests.test_app -v
 ```
 
+On `nexerav`, `python3` has no `pip` and no `venv` module, so those two lines run in CI. To run the suite on that machine, use the image the demo already has:
+
+```bash
+docker run --rm --entrypoint python -v "$PWD":/app:ro -w /app \
+  nexera-demo-demo:latest -m unittest tests.test_app -v
+```
+
+That image has no `node`, so `test_last_year_plain_categories_and_demo_seed` errors on it; an untouched checkout errors the same way. The container `nexera-demo` itself is not touched by this.
+
 CI runs the tests and a gitleaks scan on every push and pull request. One Gunicorn worker. Do not expose port 5000 to the internet.
 
 ## Hard rules
@@ -55,3 +66,5 @@ CI runs the tests and a gitleaks scan on every push and pull request. One Gunico
 - Do not print or paste `.env`. Never run `docker compose config`.
 - Do not edit the live demo, the website docroot, or the waitlist as the working copy.
 - Do not force-push or rewrite history.
+- A plan belongs in this repository. If a session writes a plan, put it in `docs/` before the session ends. The 1.6.0 plan lived only in a chat for a day because nobody wrote it down.
+- Do not push a tag without the owner's word. A `v*` tag starts `.github/workflows/release.yml` and builds the Mac and Windows downloads.

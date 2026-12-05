@@ -1,6 +1,6 @@
 # progress.md
 
-Current state of the Nexera property manager, for the next person or LLM. Read this, then `AGENTS.md`. **Updated: 2026-11-26.** If the date here is old, check `git log` before trusting it.
+Current state of the Nexera property manager, for the next person or LLM. Read this, then `AGENTS.md`. If the task is 1.6.0, then `docs/PLAN-1.6.0.md`. **Updated: 2026-12-05.** If the date here is old, check `git log` before trusting it.
 
 ## What this is
 
@@ -15,10 +15,16 @@ The free self-hosted app in this repository. The public demo and the marketing w
 
 `lt.nexerav.com` and `dev.nexerav.com` are the private ledger. They still answer from the rented server. This repo does not deploy them.
 
+## Next: 1.6.0
+
+The plan is `docs/PLAN-1.6.0.md`. **Nothing is built, and step 0 is blocked**: 1.6.0 follows the Nexera Figma file, and no Figma file with the seven screens is named here, on the website, or in the home directory. A design has to be named or drawn before steps 2 to 12 start.
+
+The five additions in 1.6.0 are recurring rent and expenses, paid or outstanding on each income and expense row, a saved list of tenants and vendors, a download of the books file from Settings, and a short local history of adds, edits, and deletes. They are free edition. Premium stays locked, and no `v1.6.0` tag is pushed until the owner asks.
+
 ## State at the last update
 
-- **Workbench cloned 2026-11-26** on the rented server at `~/work/nexera-property-manager`. That clone has to move to `nexerav` before the rented server is cancelled. `nexerav` has no GitHub SSH key yet, so `git push` from the home server is refused.
+- **The workbench is on the home server.** `~/work/nexera-property-manager` on `nexerav` is a plain clone of `origin/main` at `9d0341c` (1.5.1). The remote is `git@github-pm:nexerav/nexera-property-manager.git`: the `github-pm` host alias uses this repository's own key, `~/.ssh/nexera_pm_github`. **A push from `nexerav` is still refused**, because that key is not registered on GitHub yet, and `ssh -T git@github-pm` answers `Permission denied (publickey)`. Add `~/.ssh/nexera_pm_github.pub` as a deploy key with write access, then `git push origin main`. The commit `Write the 1.6.0 plan into the repository` therefore sits on `main` on `nexerav` only. The older clone on the rented server is no longer needed.
 - **The public names already answer from the home server.** `https://www.nexerav.com/`, `https://nexerav.com/`, and `https://demo.nexerav.com/login` returned 200. Cloudflare fronts them.
-- **The running demo checkout is not this workbench.** On both machines `/opt/nexera-demo/app` is commit `4ab89de`, with uncommitted edits to `Dockerfile` and `requirements.txt`. Leave those edits where they are until a task is about shipping them. Do not copy them into the workbench as a side effect of another change.
+- **The running demo checkout is not this workbench.** `/opt/nexera-demo/app` is commit `9d0341c`, with uncommitted edits: the `Dockerfile` and `requirements.txt` pins, and a theme guessed from the Lochaitis Trust CSS in `static/css/app.css`, the templates, and its own `progress.md`. The pins are a separate task. The guessed theme is not the Figma design and 1.6.0 must not keep it. Do not copy either into the workbench as a side effect of another change.
 - **The website and the waitlist have no GitHub repo.** Their files exist only in the live directories above, and in the old copies at the same paths on the Cloud VM.
 - **Figma and Buffer** are outside this repo. The public names did not change.
