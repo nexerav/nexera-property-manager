@@ -2196,6 +2196,21 @@ def logo():
     return send_file(path)
 
 
+@app.route("/api/backup")
+@login_required
+@uses_data
+def api_backup():
+    """The books file itself, for a copy or to move to another computer.
+
+    It holds the password hash, so it is never public. It holds no environment
+    value: SECRET_KEY, APP_PASSWORD, and the SMTP settings live outside it.
+    """
+    data = load_data()
+    blob = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+    name = "nexera-books-" + datetime.now().strftime("%Y-%m-%d") + ".json"
+    return send_download(BytesIO(blob), name, "application/json")
+
+
 @app.route("/api/logo", methods=["POST"])
 @login_required
 @uses_data

@@ -1465,6 +1465,41 @@ print("demo-ok")
         with open(DATA_FILE) as handle:
             self.assertEqual(handle.read(), raw)
 
+    def test_books_download_needs_a_sign_in(self):
+        guest = pm.app.test_client()
+        self.assertEqual(guest.get("/api/backup").status_code, 401)
+
+        prop = self.add_property()
+        self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 100,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        response = self.client.get("/api/backup")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "application/json")
+        self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+        self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
+        self.assertIn("nexera-books-", response.headers.get("Content-Disposition", ""))
+        downloaded = json.loads(response.data)
+        self.assertIn("income", downloaded)
+        self.assertIn("contacts", downloaded)
+        self.assertIn("recurring", downloaded)
+        self.assertIn("activity", downloaded)
+        # Environment secrets are never in the books.
+        self.assertNotIn("SECRET_KEY", response.data.decode("utf-8"))
+        self.assertNotIn("unit-test-password", response.data.decode("utf-8"))
+
+        # A restore has to keep the password, so a stored hash travels with it.
+        stored = pm.load_data()
+        auth.apply_new_password(stored, "another-good-password", pm.INSECURE_PASSWORDS)
+        pm.save_data(stored)
+        again = json.loads(self.client.get("/api/backup").data)
+        self.assertTrue(again["auth"]["password_hash"])
+        self.assertNotIn("another-good-password", json.dumps(again))
+
     def test_typed_names_become_contacts(self):
         prop = self.add_property()
         self.assertEqual(self.client.get("/api/contacts").get_json(), [])
