@@ -1465,6 +1465,31 @@ print("demo-ok")
         with open(DATA_FILE) as handle:
             self.assertEqual(handle.read(), raw)
 
+    def test_demo_sample_has_the_new_fields(self):
+        today = RealDateTime(2026, 10, 30).date()
+        story = pm.demo_data.build_demo_story(today)
+        self.assertEqual(pm.demo_data.DEMO_SEED_VERSION, 3)
+        self.assertEqual(len(story["recurring"]), 1)
+        rule = story["recurring"][0]
+        self.assertTrue(rule["active"])
+        self.assertEqual(rule["kind"], "income")
+        self.assertEqual(rule["start"], "2026-10-01")
+
+        self.assertEqual(len(story["contacts"]), 2)
+        self.assertEqual({contact["role"] for contact in story["contacts"]}, {"Tenant", "Vendor"})
+
+        outstanding = [row for row in story["income"] if row.get("status") == "outstanding"]
+        self.assertEqual(len(outstanding), 1)
+        self.assertEqual(outstanding[0]["date"], "2026-10-01")
+        self.assertTrue(all(row.get("status") == "paid" for row in story["expenses"]))
+        # A fresh demo shows no made-up history.
+        self.assertNotIn("activity", story)
+
+        # The sample rule already stands for that row, so opening the demo does
+        # not add a second one for the same month.
+        data = pm.normalize(story)
+        self.assertEqual(pm.apply_recurring(data, today), 0)
+
     def test_history_records_a_delete_and_never_the_password(self):
         prop = self.add_property()
         created = self.client.post("/api/income", json={
