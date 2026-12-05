@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+### A cleaner screen, and five bookkeeping additions
+
+The screens follow the slate-and-teal design recorded in `docs/DESIGN-1.6.0.md`: a white app bar, one teal accent, tabular figures for money, quiet Delete buttons, and a single stylesheet for the sign-in and password pages. Every colour in the app now comes from a token, and each pair was measured against WCAG AA.
+
+Five additions, all in the free edition:
+
+- **Recurring rent and expenses.** A rule stores the property, amount, day of the month, and a start and optional end date. When you open the dashboard, Nexera adds any month that is missing up to today and marks it outstanding. It never creates a future month, and a second visit cannot create the same month twice. Deleting a rule leaves the rows it already made.
+- **Paid or outstanding on every row.** Income is received or outstanding, expenses are paid or outstanding. The dashboard shows received and outstanding beside each total, and the profit and loss, transactions, and rent-roll exports carry the same column. Existing totals still include outstanding rows: they are extra figures, not a filter.
+- **Tenants and vendors.** A name typed on income, an expense, or an invoice is saved as a contact, and the same name seen under both roles becomes Both. The list on Settings can also be edited by hand. Deleting a contact never deletes a record.
+- **Download your books.** Settings downloads the books file itself, as `nexera-books-YYYY-MM-DD.json`. It holds the books and the password hash, so an install can be restored from it. It never contains `SECRET_KEY`, `APP_PASSWORD`, or the mail settings.
+- **A short history.** The last 200 adds, edits, and deletes are kept inside the books file, and Settings shows the newest 30. A password change records "Password changed" and nothing else.
+
+The public demo sample is refreshed to `demo_seed` 3: one active recurring rule, one outstanding rent row, a paid expense, and two saved contacts. A file with rent and no `demo_seed` marker is still left alone.
+
 ## 1.5.1
 
 ### The Mac download opens

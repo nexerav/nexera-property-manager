@@ -15,13 +15,11 @@ The free self-hosted app in this repository. The public demo and the marketing w
 
 `lt.nexerav.com` and `dev.nexerav.com` are the private ledger. They still answer from the rented server. This repo does not deploy them.
 
-## Next: 1.6.0
+## 1.6.0
 
-The plan is `docs/PLAN-1.6.0.md`. **Nothing is built, and step 0 is blocked**: 1.6.0 follows the Nexera Figma file, and no Figma file with the seven screens is named here, on the website, or in the home directory. A design has to be named or drawn before steps 2 to 12 start.
+**Version 1.6.0 is built on branch `release/1.6.0` and is not merged yet.** `version.py` says `1.6.0` on that branch; `main` still says `1.5.1`. The five additions are recurring rent and expenses, paid or outstanding on each row, saved tenants and vendors, a books download in Settings, and a short local history. The screens follow `docs/DESIGN-1.6.0.md`, which replaces the Figma gate that step 0 of the plan asked for.
 
-The five additions in 1.6.0 are recurring rent and expenses, paid or outstanding on each income and expense row, a saved list of tenants and vendors, a download of the books file from Settings, and a short local history of adds, edits, and deletes. They are free edition. Premium stays locked, and no `v1.6.0` tag is pushed until the owner asks.
-
-A theme for the screens lives in `docs/DESIGN-1.6.0.md`: slate and teal, white app bar, one accent. The owner accepted it on 2026-12-05 and it is on `main`. It is the design source for step 2, so the Figma gate in step 0 is closed. Step 2 is done; steps 3 to 12 have not started.
+The public demo still runs the previous image. Rebuilding https://demo.nexerav.com is a separate instruction, and no `v1.6.0` tag is pushed until the owner asks.
 
 ## State at the last update
 

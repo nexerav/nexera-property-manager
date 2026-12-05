@@ -1,5 +1,17 @@
 # Agent log
 
+## 2026-12-05, 1.6.0
+
+What changed: Built the five free additions from `docs/PLAN-1.6.0.md` on branch `release/1.6.0`, one commit each. `Migrate the books file to 1.6.0` was folded into the recurring commit, which carries the schema: `contacts`, `recurring`, `activity`, and `status` on income and expense, with old rows defaulting to received or paid. Recurring rules turn into rows on the signed-in dashboard only, keyed by rule and month, never for a future month. Paid and outstanding is a control on each row and extra figures beside the existing totals, with a Status column in the profit and loss, transactions, and rent-roll exports. Typed tenant and vendor names are saved as contacts. Settings downloads the books file and shows the newest 30 of the last 200 changes. The demo sample moved to `demo_seed` 3. `version.py` says `1.6.0`.
+
+Why: The owner accepted the plan and asked for all five, one commit per feature.
+
+Files: app.py, exports.py, demo_data.py, version.py, CHANGELOG.md, README.md, AGENTS.md, progress.md, templates/dashboard.html, static/js/app.js, static/css/app.css, tests/test_app.py.
+
+Verification: `python3 -m unittest tests.test_app -v` grew from 24 tests to 34; the only error is the `node` binary the demo image lacks, which a pristine `9d0341c` also gives. Rendered the changed screens in headless Chrome against a `DEMO_MODE=1` copy.
+
+Open items: the branch is not merged. No `v1.6.0` tag, no desktop release, and no demo rebuild until the owner asks.
+
 ## 2026-12-05 later
 
 What changed: Proposed and built a theme for 1.6.0 on branch `release/1.6.0`: slate and teal, a white app bar with a hairline, teal as the only accent, tabular figures for money, and quiet Delete buttons that go solid red only when armed. `static/css/app.css` now carries every colour as a token. New `static/css/auth.css` replaces the seven inline `<style>` blocks on the standalone pages. `templates/invoice.html` and the chart colours in `static/js/app.js` follow the same tokens. `docs/DESIGN-1.6.0.md` records the palette with measured contrast.

@@ -87,6 +87,11 @@ With `DEMO_MODE=1`, a data file that has no rent is filled with fictional sample
 | Invoices with PDF download and your logo | ✅ | ✅ |
 | PDF and Excel exports (profit and loss, rent roll, tenant statements, invoices, transactions) | ✅ | ✅ |
 | Dashboard (month, year, all time, custom) | ✅ | ✅ |
+| Recurring rent and expenses | ✅ | ✅ |
+| Paid or outstanding on every income and expense row | ✅ | ✅ |
+| Saved tenants and vendors | ✅ | ✅ |
+| Download the books file from Settings | ✅ | ✅ |
+| A short local history of changes | ✅ | ✅ |
 | Maintenance requests → expenses | ✅ | ✅ |
 | Premium | The free edition is complete for keeping your own books | Premium adds instant invoicing, invoices emailed straight from the platform, a property deal pipeline, and AI agents that handle the admin. |
 | We host it for you | – | ✅ |
