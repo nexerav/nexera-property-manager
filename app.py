@@ -1344,6 +1344,7 @@ def api_properties():
         "notes": clean(body.get("notes"), 2000),
     }
     data["properties"].append(prop)
+    record_activity(data, "add", "properties", prop["name"])
     save_data(data)
     return jsonify(prop), 201
 
@@ -1363,6 +1364,7 @@ def api_property(property_id):
         data["expenses"] = [item for item in data["expenses"] if item.get("property_id") != property_id]
         data["maintenance"] = [item for item in data["maintenance"] if item.get("property_id") != property_id]
         data["invoices"] = [item for item in data["invoices"] if item.get("property_id") != property_id]
+        record_activity(data, "delete", "properties", prop.get("name") or "Property")
         save_data(data)
         return jsonify({"message": "Property deleted"})
 
@@ -1385,6 +1387,7 @@ def api_property(property_id):
         prop["monthly_rent"] = rent
     if "notes" in body:
         prop["notes"] = clean(body.get("notes"), 2000)
+    record_activity(data, "edit", "properties", prop["name"])
     save_data(data)
     return jsonify(prop)
 
@@ -1475,6 +1478,12 @@ def api_income_item(entry_id):
         return jsonify({"error": "Income record not found"}), 404
     if request.method == "DELETE":
         data["income"] = [item for item in data["income"] if item["id"] != entry_id]
+        record_activity(
+            data,
+            "delete",
+            "income",
+            f"{entry.get('income_type') or 'Income'}, {property_name(data, entry.get('property_id'))}, {labels.format_zar(entry.get('amount') or 0)}",
+        )
         save_data(data)
         return jsonify({"message": "Income deleted"})
 
@@ -1578,6 +1587,12 @@ def api_expense_item(entry_id):
         for job in data["maintenance"]:
             if job.get("expense_id") == entry_id:
                 job["expense_id"] = None
+        record_activity(
+            data,
+            "delete",
+            "expenses",
+            f"{labels.category_label(entry.get('category') or 'Other')}, {property_name(data, entry.get('property_id'))}, {labels.format_zar(entry.get('amount') or 0)}",
+        )
         save_data(data)
         return jsonify({"message": "Expense deleted"})
 
@@ -1631,6 +1646,14 @@ def read_contact(body, existing=None):
         "email": clean(body.get("email", current.get("email", "")), 120),
         "notes": clean(body.get("notes", current.get("notes", "")), 500),
     }, None
+
+
+@app.route("/api/activity")
+@login_required
+@uses_data
+def api_activity():
+    data = load_data()
+    return jsonify(list(reversed(data["activity"]))[:ACTIVITY_SHOWN])
 
 
 @app.route("/api/contacts", methods=["GET", "POST"])
@@ -1865,6 +1888,7 @@ def api_maintenance():
         return jsonify({"error": "Property not found"}), 400
     entry = {"id": new_id(), "expense_id": None, **fields}
     data["maintenance"].append(entry)
+    record_activity(data, "add", "maintenance", entry["description"])
     save_data(data)
     return jsonify(entry), 201
 
@@ -1879,6 +1903,7 @@ def api_maintenance_item(entry_id):
         return jsonify({"error": "Maintenance request not found"}), 404
     if request.method == "DELETE":
         data["maintenance"] = [item for item in data["maintenance"] if item["id"] != entry_id]
+        record_activity(data, "delete", "maintenance", entry.get("description") or "Maintenance request")
         save_data(data)
         return jsonify({"message": "Maintenance request deleted"})
 
@@ -1888,6 +1913,7 @@ def api_maintenance_item(entry_id):
         if body.get("status") not in MAINT_STATUSES:
             return jsonify({"error": "Choose a status"}), 400
         entry["status"] = body["status"]
+        record_activity(data, "edit", "maintenance", f"{entry.get('description') or 'Request'} is {entry['status']}")
         save_data(data)
         return jsonify(entry)
 
@@ -1897,6 +1923,7 @@ def api_maintenance_item(entry_id):
     if not property_exists(data, fields["property_id"]):
         return jsonify({"error": "Property not found"}), 400
     entry.update(fields)
+    record_activity(data, "edit", "maintenance", entry["description"])
     save_data(data)
     return jsonify(entry)
 
@@ -1926,6 +1953,12 @@ def api_maintenance_expense(entry_id):
     }
     data["expenses"].append(expense)
     entry["expense_id"] = expense["id"]
+    record_activity(
+        data,
+        "add",
+        "expenses",
+        f"Repairs, {property_name(data, expense['property_id'])}, {labels.format_zar(expense['amount'])}",
+    )
     save_data(data)
     return jsonify(expense), 201
 
@@ -2034,6 +2067,7 @@ def api_invoice_item(invoice_id):
         return jsonify({"error": "Invoice not found"}), 404
     if request.method == "DELETE":
         data["invoices"] = [item for item in data["invoices"] if item["id"] != invoice_id]
+        record_activity(data, "delete", "invoices", entry.get("number") or "Invoice")
         save_data(data)
         return jsonify({"message": "Invoice deleted"})
     fields, error = read_invoice(payload(), data, entry)
@@ -2234,6 +2268,7 @@ def upload_logo():
         handle.write(blob)
     data = load_data()
     data["settings"]["logo"] = filename
+    record_activity(data, "edit", "settings", "Logo updated")
     save_data(data)
     return jsonify({"logo": filename})
 
@@ -2249,6 +2284,7 @@ def remove_logo():
             os.remove(old)
     data = load_data()
     data["settings"]["logo"] = ""
+    record_activity(data, "delete", "settings", "Logo removed")
     save_data(data)
     return jsonify({"logo": False})
 
@@ -2261,6 +2297,7 @@ def api_settings():
     if request.method == "GET":
         return jsonify(public_settings(data))
     data["settings"] = read_settings(payload(), data.get("settings"))
+    record_activity(data, "edit", "settings", "Organisation details saved")
     save_data(data)
     return jsonify(public_settings(data))
 
@@ -2286,6 +2323,8 @@ def api_password():
     problem = auth.apply_new_password(data, new_password, INSECURE_PASSWORDS)
     if problem:
         return jsonify({"error": problem}), 400
+    # The password itself, and its hash, never go into the history.
+    record_activity(data, "edit", "password", "Password changed")
     save_data(data)
     return jsonify({"ok": True})
 

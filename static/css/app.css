@@ -370,6 +370,21 @@ td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 .tag.progress { background: #e0f2fe; color: #075985; }
 .tag.done { background: #d1fae5; color: #065f46; }
 
+.history { list-style: none; margin: 0; padding: 0; }
+.history li {
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+.history li:last-child { border-bottom: none; }
+.history .when {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.history .what { font-weight: 650; }
+
 .premium-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 0; }
 .fine-print { font-size: 0.85rem; color: var(--muted); margin: 0.7rem 0 0; line-height: 1.45; }
 

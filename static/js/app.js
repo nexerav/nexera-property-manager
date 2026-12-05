@@ -21,6 +21,7 @@ const state = {
     expenses: [],
     recurring: [],
     contacts: [],
+    activity: [],
     maintenance: [],
     invoices: [],
     settings: {},
@@ -369,6 +370,18 @@ function renderContacts() {
     fill("vendor-names", names("Vendor"));
 }
 
+function renderHistory() {
+    const list = document.getElementById("history-list");
+    if (!list) return;
+    const lines = state.activity || [];
+    list.innerHTML = lines.length
+        ? lines.map((line) => {
+            const when = String(line.at || "").replace("T", " ").replace("Z", "");
+            return `<li><span class="when">${esc(when)}</span> <span class="what">${esc(line.action)} · ${esc(line.area)}</span> ${esc(line.label)}</li>`;
+        }).join("")
+        : `<li class="empty">Nothing recorded yet.</li>`;
+}
+
 function statusClass(status) {
     if (status === "Done") return "done";
     if (status === "In progress") return "progress";
@@ -464,6 +477,7 @@ function render() {
     renderMoney();
     renderRecurring();
     renderContacts();
+    renderHistory();
     renderMaintenance();
     renderInvoices();
     renderTenantOptions();
@@ -480,13 +494,14 @@ function maintenanceQuery() {
 async function refresh() {
     const shared = query();
     const invoiceQuery = state.propertyId ? "?property_id=" + encodeURIComponent(state.propertyId) : "";
-    const [summary, properties, income, expenses, recurring, contacts, maintenance, invoices, settings] = await Promise.all([
+    const [summary, properties, income, expenses, recurring, contacts, activity, maintenance, invoices, settings] = await Promise.all([
         api("/api/summary?" + shared),
         api("/api/properties"),
         api("/api/income?" + shared),
         api("/api/expenses?" + shared),
         api("/api/recurring"),
         api("/api/contacts"),
+        api("/api/activity"),
         api("/api/maintenance?" + maintenanceQuery()),
         api("/api/invoices" + invoiceQuery),
         api("/api/settings"),
@@ -497,6 +512,7 @@ async function refresh() {
     state.expenses = expenses;
     state.recurring = recurring;
     state.contacts = contacts;
+    state.activity = activity;
     state.maintenance = maintenance;
     state.invoices = invoices;
     state.settings = settings;

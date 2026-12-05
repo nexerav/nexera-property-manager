@@ -1465,6 +1465,55 @@ print("demo-ok")
         with open(DATA_FILE) as handle:
             self.assertEqual(handle.read(), raw)
 
+    def test_history_records_a_delete_and_never_the_password(self):
+        prop = self.add_property()
+        created = self.client.post("/api/income", json={
+            "property_id": prop["id"],
+            "amount": 8500,
+            "date": "2026-10-01",
+            "income_type": "Rent",
+            "tenant": "A. Tenant",
+        })
+        self.assertEqual(created.status_code, 201)
+        entry_id = created.get_json()["id"]
+        added = self.client.get("/api/activity").get_json()
+        newest = added[0]
+        self.assertEqual(newest["action"], "add")
+        self.assertEqual(newest["area"], "income")
+        self.assertIn("R 8,500.00", newest["label"])
+
+        self.assertEqual(self.client.delete("/api/income/" + entry_id).status_code, 200)
+        lines = self.client.get("/api/activity").get_json()
+        self.assertEqual(lines[0]["action"], "delete")
+        self.assertEqual(lines[0]["area"], "income")
+        self.assertIn("R 8,500.00", lines[0]["label"])
+        self.assertRegex(lines[0]["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertIn("properties", [line["area"] for line in lines])
+
+        changed = self.client.post("/api/password", json={
+            "current_password": "unit-test-password",
+            "new_password": "a-brand-new-secret",
+            "confirm_password": "a-brand-new-secret",
+        })
+        self.assertEqual(changed.status_code, 200)
+        lines = self.client.get("/api/activity").get_json()
+        self.assertEqual(lines[0]["label"], "Password changed")
+        self.assertEqual(lines[0]["area"], "password")
+        self.assertNotIn("a-brand-new-secret", json.dumps(lines))
+
+    def test_history_keeps_only_the_newest_two_hundred(self):
+        prop = self.add_property()
+        data = pm.load_data()
+        for index in range(pm.ACTIVITY_LIMIT + 25):
+            pm.record_activity(data, "add", "income", "Rent %d" % index)
+        pm.save_data(data)
+        stored = pm.load_data()["activity"]
+        self.assertEqual(len(stored), pm.ACTIVITY_LIMIT)
+        self.assertEqual(stored[-1]["label"], "Rent %d" % (pm.ACTIVITY_LIMIT + 24))
+        shown = self.client.get("/api/activity").get_json()
+        self.assertEqual(len(shown), pm.ACTIVITY_SHOWN)
+        self.assertEqual(shown[0]["label"], "Rent %d" % (pm.ACTIVITY_LIMIT + 24))
+
     def test_books_download_needs_a_sign_in(self):
         guest = pm.app.test_client()
         self.assertEqual(guest.get("/api/backup").status_code, 401)
