@@ -15,6 +15,16 @@ The free self-hosted app in this repository. The public demo and the marketing w
 
 `lt.nexerav.com` and `dev.nexerav.com` are the private ledger. They still answer from the rented server. This repo does not deploy them.
 
+## 1.7.0 — planned, not started
+
+`docs/PLAN-1.7.0.md` holds the plan for two additions to the Properties tab: **uploading a municipal rates
+statement** (text-layer PDF, a preview before anything is saved, and optionally the monthly rates expense as a
+recurring rule) and **looking up an address** (OpenStreetMap Nominatim by default, because storing Google
+Places content is restricted; Google Places only as an optional key-based extra). OCR stays a Premium feature,
+so a scanned statement is refused with a plain message. It is blocked on a redacted sample statement and on a
+clean tree: on 2026-12-06 another session held uncommitted edits in `app.py`, `templates/dashboard.html`,
+`static/js/app.js`, and `tests/test_app.py`.
+
 ## 1.6.1
 
 **Version 1.6.1 is released.** `version.py` says `1.6.1`, the tag sits on `7f45f81`, and the GitHub release
