@@ -17,13 +17,14 @@ The free self-hosted app in this repository. The public demo and the marketing w
 
 ## 1.7.0 — planned, not started
 
-`docs/PLAN-1.7.0.md` holds the plan for two additions to the Properties tab: **uploading a municipal rates
-statement** (text-layer PDF, a preview before anything is saved, and optionally the monthly rates expense as a
-recurring rule) and **looking up an address** (OpenStreetMap Nominatim by default, because storing Google
-Places content is restricted; Google Places only as an optional key-based extra). OCR stays a Premium feature,
-so a scanned statement is refused with a plain message. It is blocked on a redacted sample statement and on a
-clean tree: on 2026-12-06 another session held uncommitted edits in `app.py`, `templates/dashboard.html`,
+`docs/PLAN-1.7.0.md` holds the plan for two buttons on the Properties tab: **upload a rates statement**, which
+reads the address off the PDF and fills the property form (or lists the units to tick), and **look up an
+address** (OpenStreetMap Nominatim, no API key). The owner scoped this down on 2026-12-06: the upload imports
+the address only, with no rates amounts, no valuation, and no recurring rule. OCR stays a Premium feature, so a
+scanned statement is refused with a plain sentence. The code lives on branch `feature/1.7.0` in a separate
+worktree, because on 2026-12-06 another session held uncommitted edits in `app.py`, `templates/dashboard.html`,
 `static/js/app.js`, and `tests/test_app.py`.
+
 
 ## 1.6.1
 
