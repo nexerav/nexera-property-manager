@@ -664,6 +664,165 @@ document.getElementById("property-cancel").addEventListener("click", () => {
     resetForm(document.getElementById("property-form"), "propertyEdit");
 });
 
+// Import: read the address off a rates statement, or look one up. Nothing is
+// written until the owner presses Add property or Add selected.
+const statementPick = document.getElementById("statement-pick");
+if (statementPick) {
+    const statementFile = document.getElementById("statement-file");
+    const statementResults = document.getElementById("statement-results");
+    const statementActions = document.getElementById("statement-actions");
+    const statementNote = document.getElementById("statement-note");
+    const statementBody = document.querySelector("#statement-table tbody");
+    const statementAdd = document.getElementById("statement-add");
+    const statementCancel = document.getElementById("statement-cancel");
+    const lookupQuery = document.getElementById("lookup-query");
+    const lookupGo = document.getElementById("lookup-go");
+    const lookupResults = document.getElementById("lookup-results");
+    let statementCandidates = [];
+    let lookupMatches = [];
+
+    const statementSay = (message) => {
+        statementNote.textContent = message || "";
+        statementNote.hidden = !message;
+    };
+
+    const fillPropertyForm = (candidate) => {
+        const name = document.getElementById("prop-name");
+        const address = document.getElementById("prop-address");
+        if (name && !name.value && candidate.name) name.value = candidate.name;
+        if (address && candidate.address) address.value = candidate.address;
+        document.getElementById("property-form").scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+
+    const clearStatement = () => {
+        statementCandidates = [];
+        statementBody.innerHTML = "";
+        statementResults.hidden = true;
+        statementActions.hidden = true;
+    };
+
+    statementPick.addEventListener("click", () => statementFile.click());
+
+    statementFile.addEventListener("change", async () => {
+        const file = statementFile.files && statementFile.files[0];
+        if (!file) return;
+        clearStatement();
+        statementSay("Reading the statement. Nothing is saved yet.");
+        const body = new FormData();
+        body.append("statement", file);
+        try {
+            const response = await fetch("/api/properties/import/preview", {
+                method: "POST",
+                body,
+                credentials: "same-origin",
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || "That statement could not be read");
+            statementCandidates = payload.candidates || [];
+            if (!statementCandidates.length) {
+                statementSay(payload.note || "No address was recognised. Type the property in below.");
+            } else if (statementCandidates.length === 1) {
+                fillPropertyForm(statementCandidates[0]);
+                statementSay("Check the address, then press Add property below.");
+            } else {
+                statementBody.innerHTML = statementCandidates.map((candidate, index) => `<tr>
+                    <td><input type="checkbox" data-statement-index="${index}" checked></td>
+                    <td>${esc(candidate.name)}</td>
+                    <td>${esc(candidate.address)}</td>
+                </tr>`).join("");
+                statementResults.hidden = false;
+                statementActions.hidden = false;
+                statementSay(`Found ${statementCandidates.length} addresses. Untick what you do not want, then press Add selected.`);
+            }
+        } catch (error) {
+            statementSay(error.message);
+        } finally {
+            statementFile.value = "";
+        }
+    });
+
+    statementCancel.addEventListener("click", () => {
+        clearStatement();
+        statementSay("");
+    });
+
+    statementAdd.addEventListener("click", async () => {
+        const picks = [...statementBody.querySelectorAll("input[type=checkbox]")]
+            .filter((box) => box.checked)
+            .map((box) => statementCandidates[Number(box.dataset.statementIndex)])
+            .filter(Boolean);
+        if (!picks.length) {
+            statementSay("Tick at least one address first.");
+            return;
+        }
+        statementAdd.disabled = true;
+        try {
+            let added = 0;
+            for (const pick of picks) {
+                await api("/api/properties", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name: pick.name, address: pick.address, kind: "Residential" }),
+                });
+                added += 1;
+            }
+            clearStatement();
+            statementSay(added === 1 ? "One property added." : `${added} properties added.`);
+            await refresh();
+        } catch (error) {
+            statementSay(error.message);
+        } finally {
+            statementAdd.disabled = false;
+        }
+    });
+
+    const runLookup = async () => {
+        const query = (lookupQuery.value || "").trim();
+        lookupMatches = [];
+        lookupResults.hidden = true;
+        lookupResults.innerHTML = "";
+        if (query.length < 4) {
+            statementSay("Type at least four characters to look up an address.");
+            return;
+        }
+        lookupGo.disabled = true;
+        statementSay("Looking up the address…");
+        try {
+            const payload = await api("/api/lookup?q=" + encodeURIComponent(query));
+            lookupMatches = payload.results || [];
+            if (!lookupMatches.length) {
+                statementSay(payload.note || "No address found. Type it in below.");
+                return;
+            }
+            lookupResults.innerHTML = lookupMatches.map((match, index) => `<li>
+                <button type="button" class="secondary" data-lookup-index="${index}">${esc(match.label)}</button>
+            </li>`).join("");
+            lookupResults.hidden = false;
+            statementSay("Pick a match to fill the property form below.");
+        } catch (error) {
+            statementSay(error.message);
+        } finally {
+            lookupGo.disabled = false;
+        }
+    };
+
+    lookupGo.addEventListener("click", runLookup);
+    lookupQuery.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            runLookup();
+        }
+    });
+    lookupResults.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-lookup-index]");
+        if (!button) return;
+        const match = lookupMatches[Number(button.dataset.lookupIndex)];
+        if (!match) return;
+        fillPropertyForm({ name: "", address: match.address || match.label });
+        statementSay("Address filled. Press Add property below.");
+    });
+}
+
 document.getElementById("income-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {

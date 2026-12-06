@@ -44,6 +44,27 @@ class FixedDateTime(RealDateTime):
 pm.datetime = FixedDateTime
 
 
+def statement_pdf(lines, text_layer=True):
+    """Build a small rates statement in memory. reportlab is already a dependency."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    page = canvas.Canvas(buffer, pagesize=A4)
+    if text_layer:
+        page.setFont("Helvetica", 10)
+        y = 790
+        for line in lines:
+            page.drawString(60, y, line)
+            y -= 16
+    else:
+        # Shapes only: a scan has no text layer, and neither does this.
+        page.rect(60, 620, 420, 160, fill=1, stroke=0)
+    page.showPage()
+    page.save()
+    return buffer.getvalue()
+
+
 class PropertyAppTest(unittest.TestCase):
     def setUp(self):
         os.environ.pop("NEXERA_DESKTOP", None)
@@ -1704,6 +1725,125 @@ print("demo-ok")
         with open(DATA_FILE) as handle:
             data = json.load(handle)
         self.assertEqual([row for row in data["expenses"] if row.get("recurring_key")], [])
+
+
+    def upload_statement(self, blob, name="statement.pdf", client=None):
+        client = client or self.client
+        return client.post(
+            "/api/properties/import/preview",
+            data={"statement": (io.BytesIO(blob), name)},
+            content_type="multipart/form-data",
+        )
+
+    def test_statement_address_is_read_from_a_pdf(self):
+        blob = statement_pdf([
+            "CITY OF CAPE TOWN - RATES ACCOUNT",
+            "Account number 123456789",
+            "Erf 1234",
+            "12 LOOP STREET",
+            "CAPE TOWN",
+            "Current charges R 1 240.50",
+        ])
+        response = self.upload_statement(blob)
+        self.assertEqual(response.status_code, 200)
+        candidates = response.get_json()["candidates"]
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["address"], "12 Loop Street, Cape Town")
+        self.assertEqual(candidates[0]["name"], "Erf 1234 - 12 Loop Street, Cape Town")
+        self.assertEqual(candidates[0]["confidence"], "high")
+
+    def test_statement_reader_ignores_money_and_dates(self):
+        text = "\n".join([
+            "Account 123456",
+            "Rates 1 240.50",
+            "12 Loop Street",
+            "Cape Town",
+            "03/12/2026",
+            "12 LOOP STREET",
+            "CAPE TOWN",
+        ])
+        found = pm.imports.find_addresses(text)
+        self.assertEqual(len(found), 1)
+        self.assertIn("12 Loop Street", found[0]["address"])
+
+    def test_statement_without_a_text_layer_is_refused(self):
+        response = self.upload_statement(statement_pdf([], text_layer=False))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("OCR", response.get_json()["error"])
+
+    def test_statement_rejects_bad_input(self):
+        not_pdf = self.upload_statement(b"this is not a pdf")
+        self.assertEqual(not_pdf.status_code, 400)
+        self.assertIn("not a PDF", not_pdf.get_json()["error"])
+        too_big = self.upload_statement(b"%PDF-" + b"0" * pm.imports.MAX_BYTES)
+        self.assertEqual(too_big.status_code, 400)
+        self.assertIn("5 MB", too_big.get_json()["error"])
+
+    def test_statement_preview_writes_nothing(self):
+        blob = statement_pdf(["12 Loop Street", "Cape Town"])
+        with open(DATA_FILE, "rb") as handle:
+            before = handle.read()
+        response = self.upload_statement(blob)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["candidates"])
+        with open(DATA_FILE, "rb") as handle:
+            after = handle.read()
+        self.assertEqual(before, after)
+
+    def test_statement_import_is_refused_in_demo_mode(self):
+        os.environ["DEMO_MODE"] = "1"
+        try:
+            page = self.client.get("/")
+            self.assertNotIn(b"Upload a rates statement", page.data)
+            response = self.upload_statement(statement_pdf(["12 Loop Street"]))
+        finally:
+            os.environ.pop("DEMO_MODE", None)
+        self.assertEqual(response.status_code, 403)
+
+    def test_lookup_fills_an_address(self):
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps([
+                    {"display_name": "12 Loop Street, Cape Town, Western Cape, South Africa"},
+                ]).encode()
+
+        original = pm.urllib.request.urlopen
+        pm.urllib.request.urlopen = lambda *args, **kwargs: FakeResponse()
+        try:
+            response = self.client.get("/api/lookup?q=12%20Loop%20Street%20unit%20lookup")
+        finally:
+            pm.urllib.request.urlopen = original
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["source"], "openstreetmap")
+        self.assertEqual(
+            payload["results"][0]["label"],
+            "12 Loop Street, Cape Town, Western Cape, South Africa",
+        )
+
+    def test_lookup_failure_does_not_block_saving(self):
+        original = pm.urllib.request.urlopen
+
+        def offline(*args, **kwargs):
+            raise OSError("offline")
+
+        pm.urllib.request.urlopen = offline
+        try:
+            response = self.client.get("/api/lookup?q=99%20Offline%20Road")
+        finally:
+            pm.urllib.request.urlopen = original
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["results"], [])
+        self.assertIn("Could not reach", payload["note"])
+        prop = self.add_property(name="Offline Unit")
+        self.assertEqual(prop["name"], "Offline Unit")
 
 
 def has_text(values, snippet):

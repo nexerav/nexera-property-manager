@@ -18,11 +18,15 @@ import json
 import secrets
 import sys
 import threading
+import time
+import urllib.parse
+import urllib.request
 import uuid
 
 import auth
 import demo_data
 import exports
+import imports
 import labels
 import version
 
@@ -1320,6 +1324,105 @@ def api_summary():
         "by_category": by_category,
         "period": {"start": start, "end": end},
     })
+
+
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+LOOKUP_CACHE_SECONDS = 24 * 60 * 60
+LOOKUP_MIN_GAP = 1.0
+LOOKUP_TIMEOUT = 5
+_lookup_cache = {}
+_lookup_lock = threading.Lock()
+_lookup_last = {"at": 0.0}
+
+
+def import_allowed():
+    """ALLOW_IMPORT=0 removes the upload button and refuses the endpoint."""
+    raw = (os.environ.get("ALLOW_IMPORT") or "1").strip().casefold()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def lookup_allowed():
+    """ALLOW_LOOKUP=0 removes the lookup button and refuses the endpoint."""
+    raw = (os.environ.get("ALLOW_LOOKUP") or "1").strip().casefold()
+    return raw not in {"0", "false", "no", "off"}
+
+
+@app.route("/api/properties/import/preview", methods=["POST"])
+@login_required
+def preview_property_statement():
+    """Read the addresses off a rates statement.
+
+    This answers and never writes. Creating the property still goes through
+    POST /api/properties, so the rules that guard a property stay in one place.
+    """
+    if auth.demo_mode():
+        return jsonify({"error": "The public demo does not accept uploads"}), 403
+    if not import_allowed():
+        return jsonify({"error": "Uploading a statement is turned off on this install"}), 403
+    upload = request.files.get("statement")
+    if upload is None or not upload.filename:
+        return jsonify({"error": "Choose a PDF first"}), 400
+    blob = upload.read(imports.MAX_BYTES + 1)
+    try:
+        text = imports.extract_text(blob)
+        candidates = imports.find_addresses(text)
+    except imports.StatementError as error:
+        return jsonify({"error": str(error)}), 400
+    note = "" if candidates else "No address was recognised. Type the property in below."
+    return jsonify({"candidates": candidates, "note": note})
+
+
+def fetch_address_matches(query):
+    """Ask OpenStreetMap for addresses. One small, identified, timed request."""
+    headers = {
+        "User-Agent": f"NexeraPropertyManager/{VERSION} (+https://www.nexerav.com)",
+        "Accept": "application/json",
+    }
+    params = urllib.parse.urlencode({"q": query, "format": "jsonv2", "limit": 5})
+    with urllib.request.urlopen(
+        urllib.request.Request(NOMINATIM_URL + "?" + params, headers=headers),
+        timeout=LOOKUP_TIMEOUT,
+    ) as response:
+        payload = json.loads(response.read().decode("utf-8", "replace"))
+    found = []
+    for item in payload if isinstance(payload, list) else []:
+        label = (item.get("display_name") or "").strip()
+        if not label:
+            continue
+        found.append({"label": label[:200], "address": label[:200]})
+    return found
+
+
+@app.route("/api/lookup")
+@login_required
+def lookup_address():
+    """Find an address by text. Never writes, and never blocks saving a property."""
+    if auth.demo_mode() or not lookup_allowed():
+        return jsonify({"results": [], "note": "Address lookup is turned off on this install."})
+    query = clean(request.args.get("q"), 200)
+    if len(query) < 4:
+        return jsonify({"results": [], "note": "Type at least four characters."})
+    key = query.casefold()
+    now = time.time()
+    with _lookup_lock:
+        cached = _lookup_cache.get(key)
+        if cached and now - cached[0] < LOOKUP_CACHE_SECONDS:
+            return jsonify({"results": cached[1], "source": "openstreetmap", "note": ""})
+        wait = _lookup_last["at"] + LOOKUP_MIN_GAP - now
+    if wait > 0:
+        time.sleep(min(wait, LOOKUP_MIN_GAP))
+    try:
+        results = fetch_address_matches(query)
+    except Exception:  # noqa: BLE001 - offline or blocked must not break the form
+        return jsonify({
+            "results": [],
+            "source": "openstreetmap",
+            "note": "Could not reach the address service. Type the address in yourself.",
+        })
+    with _lookup_lock:
+        _lookup_last["at"] = time.time()
+        _lookup_cache[key] = (time.time(), results)
+    return jsonify({"results": results, "source": "openstreetmap", "note": ""})
 
 
 @app.route("/api/properties", methods=["GET", "POST"])

@@ -87,6 +87,26 @@ repo:
 
 ## Build note
 
-The code was written in a **separate git worktree** (`feature/1.7.0`) because on 2026-12-06 another session held
-uncommitted edits in `app.py`, `templates/dashboard.html`, `static/js/app.js`, and `tests/test_app.py`. Merging
-waits for that tree to be clean.
+The code is written on branch **`feature/1.7.0`**, in a **separate git worktree** at
+`~/work/nexera-pm-1.7.0`, because on 2026-12-06 another session held uncommitted edits in `app.py`,
+`templates/dashboard.html`, `static/js/app.js`, and `tests/test_app.py`. Merging waits for that tree to be
+clean.
+
+What the branch adds:
+
+| File | Change |
+|---|---|
+| `imports.py` | new: `extract_text()` and `find_addresses()`, with plain-language `StatementError`s |
+| `app.py` | `POST /api/properties/import/preview` and `GET /api/lookup`, plus `ALLOW_IMPORT` / `ALLOW_LOOKUP` |
+| `templates/dashboard.html` | the Import section on Properties, hidden when `DEMO_MODE=1` |
+| `static/js/app.js` | upload → preview → fill or tick → Add, and the lookup list |
+| `static/css/app.css` | one block for `#lookup-results`; no new colours |
+| `requirements.txt` | `pypdf==5.1.0` |
+| `tests/test_app.py` | eight tests, including a generated PDF and a patched `urlopen` |
+
+Verified in an image built from the branch: **43 tests, 1 skipped, and only the known `node` error** the demo
+image gives. The eight new tests pass. `node --check static/js/app.js` is clean.
+
+Still to do at merge: `version.py` to `1.7.0` and a `## 1.7.0` CHANGELOG section (left for the release step, so
+`main` keeps saying 1.6.1 until the release exists), then README copy, demo rebuild, and the tag on the owner's
+word.
