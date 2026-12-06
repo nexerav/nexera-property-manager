@@ -71,32 +71,38 @@ If you set `SMTP_HOST`, `SMTP_FROM`, and `PASSWORD_RESET_EMAIL`, the sign-in pag
 
 The public demo must not be reset by a visitor. Set `DEMO_MODE=1` on that host. A username of `demo` also refuses a browser reset unless you set `ALLOW_PASSWORD_RESET=1` on a private install that really uses that username.
 
-With `DEMO_MODE=1`, a data file that has no rent is filled with fictional sample books for the last year, so the dashboard is not an empty month. A file that already has rent is left as it is. Settings and the password hash are kept. To show the sample story again, remove `demo_seed` from the data file (or replace the file) and start the app. The dashboard opens on the last 12 months.
+With `DEMO_MODE=1`, a data file that has no rent is filled with fictional sample books for the last year, so the dashboard is not an empty month, and a file carrying an older `demo_seed` is refreshed to the current sample. A file that already holds rent and has no `demo_seed` marker is treated as someone's own books and is left alone. `settings` and the password hash are kept either way. To build the sample again, stop the app, delete `data/rental_data.json`, and start it. The dashboard opens on the last 12 months.
 
 ## Screenshots
+
+Sample data from the public demo, at 1.6.1.
 
 | Overview | Money | Invoices | Settings |
 |---|---|---|---|
 | ![](docs/screenshots/overview.png) | ![](docs/screenshots/money.png) | ![](docs/screenshots/invoices.png) | ![](docs/screenshots/settings.png) |
+
+Overview is the profit and loss: totals with received and outstanding beside them, income against expenses per property, and expenses by category. Money is where a rent or an expense is added, with its status, and the recurring rules sit under the transaction list. Invoices is the register, with PDF and Excel for each invoice and the tenant statement. Settings holds the organisation details, saved tenants and vendors, the books download, and the history.
 
 ## Free vs Premium
 
 | | Free (this repo) | Premium / hosted (Nexera Ventures) |
 |---|---|---|
 | Properties, income, expenses, recoveries | ✅ | ✅ |
+| Received or outstanding on every income row; paid or outstanding on every expense | ✅ | ✅ |
+| Recurring rent and expenses, added monthly as outstanding, never in the future | ✅ | ✅ |
+| Saved tenants and vendors, used on income, expenses and invoices | ✅ | ✅ |
 | Invoices with PDF download and your logo | ✅ | ✅ |
 | PDF and Excel exports (profit and loss, rent roll, tenant statements, invoices, transactions) | ✅ | ✅ |
 | Dashboard (month, year, all time, custom) | ✅ | ✅ |
-| Recurring rent and expenses | ✅ | ✅ |
-| Paid or outstanding on every income and expense row | ✅ | ✅ |
-| Saved tenants and vendors | ✅ | ✅ |
-| Download the books file from Settings | ✅ | ✅ |
+| Download the books file from Settings, with the password hash, to restore an install | ✅ | ✅ |
 | A short local history of changes | ✅ | ✅ |
 | Maintenance requests → expenses | ✅ | ✅ |
-| Premium | The free edition is complete for keeping your own books | Premium adds instant invoicing, invoices emailed straight from the platform, a property deal pipeline, and AI agents that handle the admin. |
-| We host it for you | – | ✅ |
+| Invoices emailed straight from the platform | – | ✅ |
+| Property deal pipeline | – | ✅ |
+| AI agents that handle the admin | – | ✅ |
+| Hosted for you, nothing to install | – | ✅ |
 
-The free edition does not phone home and never needs a paid account. Premium adds instant invoicing, invoices emailed straight from the platform, a property deal pipeline, and AI agents that handle the admin. Join the waitlist at [nexerav.com](https://www.nexerav.com). The link is `WAITLIST_URL` (default `https://www.nexerav.com`). There is no third-party tracking in this app.
+The free edition is complete for keeping your own books. It does not phone home and never needs a paid account. Premium adds instant invoicing, invoices emailed straight from the platform, a property deal pipeline, and AI agents that handle the admin. Join the waitlist at [nexerav.com](https://www.nexerav.com). The link is `WAITLIST_URL` (default `https://www.nexerav.com`). There is no third-party tracking in this app.
 
 ## Exports
 
@@ -104,11 +110,13 @@ Signed-in users can download the books they would hand to an accountant, to SARS
 
 | Report | Page | What it contains |
 |---|---|---|
-| Profit and loss | Overview | Income split into rent, recoveries, and other; expenses by the category you entered (bond interest stays separate from bond capital); per-property totals; the transactions behind them |
-| Rent roll | Properties | Each unit, the current tenant, expected monthly rent, and income, expenses, and net for the period |
-| Transactions | Money | Income and expenses for the period, with a signed amount in Excel |
+| Profit and loss | Overview | Income split into rent, recoveries, and other; received and outstanding beside each total; expenses by the category you entered (bond interest stays separate from bond capital); per-property totals; the transactions behind them |
+| Rent roll | Properties | Each unit, the current tenant, expected monthly rent, and income, expenses, and net for the period, with the status of each row |
+| Transactions | Money | Income and expenses for the period, with a Status column and a signed amount in Excel |
 | Invoices | Invoices | Register and line items for the period. Each invoice also has its own PDF and Excel file |
 | Tenant statement | Invoices | Invoices as charges, recorded income as payments, and a running balance. One tenant, or every tenant in the period |
+
+The profit and loss, rent roll, and transactions exports carry the same received or outstanding status you see on screen. Outstanding money stays inside every total; the split sits beside it.
 
 These exports are part of the free edition. There is no feature flag and no premium lock. The public demo at [demo.nexerav.com](https://demo.nexerav.com) includes them after you sign in with the demo login.
 
