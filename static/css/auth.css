@@ -18,7 +18,10 @@
 
 body {
     font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    /* A column, so a notice added above the card stacks over it. As a row, such a
+       notice became a second flex item and pushed the card off-centre. */
     display: flex;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
     min-height: 100vh;
@@ -27,6 +30,14 @@ body {
     background: var(--bg);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
+}
+
+/* Anything directly under body that is not the card is a notice coming from
+   outside this app, such as the public demo's banner. It spans the width and
+   stacks above the card. */
+body > :not(.box) {
+    align-self: stretch;
+    text-align: center;
 }
 
 .box {
@@ -38,6 +49,9 @@ body {
     box-shadow: var(--shadow);
     width: 100%;
     max-width: 360px;
+    /* Centre the card in the space left under a notice, and in the whole page
+       when there is none. */
+    margin-block: auto;
 }
 
 h1 {

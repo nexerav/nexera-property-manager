@@ -23,6 +23,12 @@
 
 * { box-sizing: border-box; }
 
+/* The hidden attribute has to win over any rule that sets display, such as
+   .field. Without this a hidden field still paints, which showed the Category
+   and Vendor fields on an Income recurring rule and the Custom dates fields in
+   the toolbar. Keep this above the rules that set display. */
+[hidden] { display: none !important; }
+
 body {
     margin: 0;
     font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;

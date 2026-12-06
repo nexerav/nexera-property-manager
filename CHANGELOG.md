@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1
+
+### Three fixes on the screens
+
+- **A hidden field stays hidden.** A field marked `hidden` still painted when its own class set `display`. The Category and Vendor fields showed on an Income recurring rule, the Recovery category showed on ordinary income, and the Custom dates boxes showed in the toolbar. One rule now lets `hidden` win over every other rule.
+- **An optional end date starts empty.** When a page opened, every empty date input was filled with today. A new recurring rule therefore carried an end date of the same day, so it created no month after the one it started in. A rule's end date and an invoice's due date now start blank.
+- **The demo notice no longer pushes the sign-in card aside.** The public demo's proxy adds a notice above every page. The sign-in pages put that notice beside the card instead of above it, so the card sat off-centre. The notice now spans the top and the card stays centred.
+
+The Settings history now explains what it will hold while it is still empty.
+
 ## 1.6.0
 
 ### A cleaner screen, and five bookkeeping additions

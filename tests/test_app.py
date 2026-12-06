@@ -144,6 +144,31 @@ class PropertyAppTest(unittest.TestCase):
         self.assertEqual(premium.get_json()["message"], pm.PREMIUM_DESCRIPTION)
         self.assertEqual(premium.get_json()["waitlist_url"], "https://www.nexerav.com")
 
+    def test_hidden_fields_stay_hidden_and_optional_dates_start_empty(self):
+        """A hidden field must not paint, and an optional date must start blank.
+
+        `.field { display: flex }` beat the hidden attribute, so the Category and
+        Vendor fields showed for an Income recurring rule. The page also filled
+        every empty date input with today, which gave a new rule an end date of
+        the day it was created.
+        """
+        css = self.client.get("/static/css/app.css").get_data(as_text=True)
+        self.assertIn("[hidden] { display: none !important; }", css)
+
+        auth_css = self.client.get("/static/css/auth.css").get_data(as_text=True)
+        self.assertIn("flex-direction: column", auth_css)
+        self.assertIn("body > :not(.box)", auth_css)
+
+        page = self.client.get("/")
+        html = page.get_data(as_text=True)
+        self.assertIn('class="field" data-rule-expense hidden', html)
+        self.assertIn('id="rule-end" name="end" type="date">', html)
+        self.assertNotIn('id="rule-end" name="end" type="date" value', html)
+
+        script = self.client.get("/static/js/app.js").get_data(as_text=True)
+        self.assertIn('const optionalDates = ["invoice-due", "rule-end"];', script)
+        self.assertIn("No changes yet.", script)
+
     def test_edit_income_expense_and_custom_category(self):
         prop = self.add_property()
         other = self.add_property(name="Company Expenses", kind="Overhead")

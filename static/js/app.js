@@ -379,7 +379,7 @@ function renderHistory() {
             const when = String(line.at || "").replace("T", " ").replace("Z", "");
             return `<li><span class="when">${esc(when)}</span> <span class="what">${esc(line.action)} · ${esc(line.area)}</span> ${esc(line.label)}</li>`;
         }).join("")
-        : `<li class="empty">Nothing recorded yet.</li>`;
+        : `<li class="empty">No changes yet. Anything you add, edit, or delete on this page is listed here, newest first.</li>`;
 }
 
 function statusClass(status) {
@@ -1188,8 +1188,12 @@ document.getElementById("settings-form").addEventListener("submit", async (event
     }
 });
 
+// The due date and a rule's end date are optional. Filling every empty date
+// with today gave a new recurring rule an end date of today, so it created no
+// month after this one.
+const optionalDates = ["invoice-due", "rule-end"];
 document.querySelectorAll("form input[type='date']").forEach((field) => {
-    if (!field.value && field.id !== "invoice-due") field.value = today();
+    if (!field.value && !optionalDates.includes(field.id)) field.value = today();
 });
 
 toggleRecovery();
