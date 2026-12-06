@@ -94,7 +94,9 @@ console errors on any screen.
 - Release: the tag stays. Deleting or re-pushing a tag rewrites published history, so that needs the
   owner's word; a broken build is fixed forward with a patch release.
 
-## Follow-ups noticed during verification (not fixed here)
+## Follow-ups noticed during verification
+
+1 to 3 were fixed in `docs/RELEASE-1.6.1.md` on the same day; 4 is still open.
 
 1. On the demo sign-in page the "Public demo" banner is a flex sibling of the card rather than a block
    above it, so the card sits right of centre at 1440px. Cosmetic, but it is the first screen a visitor

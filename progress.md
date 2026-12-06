@@ -15,6 +15,17 @@ The free self-hosted app in this repository. The public demo and the marketing w
 
 `lt.nexerav.com` and `dev.nexerav.com` are the private ledger. They still answer from the rented server. This repo does not deploy them.
 
+## 1.6.1
+
+**Version 1.6.1 is released.** `version.py` says `1.6.1`, the tag sits on `7f45f81`, and the GitHub release
+carries the Mac and Windows downloads. It is the patch for three findings from the 1.6.0 verification: a
+field marked `hidden` now stays hidden (it showed the Category and Vendor fields on an Income recurring
+rule), a rule's optional End date starts empty instead of today, and the demo notice now sits above the
+sign-in card instead of beside it. `docs/RELEASE-1.6.1.md` records it.
+
+**The public demo runs 1.6.1.** https://demo.nexerav.com answers `1.6.1` on `/health` and shows
+`Version 1.6.1` on the sign-in page. Its books were not touched by the patch: `demo_seed` stays 3.
+
 ## 1.6.0
 
 **Version 1.6.0 is released.** `version.py` says `1.6.0`, the tag `v1.6.0` sits on `b1fa4b7`, and the GitHub
@@ -23,24 +34,24 @@ outstanding on each row, saved tenants and vendors, a books download in Settings
 history. The screens follow `docs/DESIGN-1.6.0.md`, which replaced the Figma gate that step 0 of the plan
 asked for. `docs/RELEASE-1.6.0.md` records the tag, the release, and the demo rebuild.
 
-**The public demo runs 1.6.0.** https://demo.nexerav.com answers `1.6.0` on `/health` and shows
-`Version 1.6.0` on the sign-in page. The nightly 00:00 sample in `/opt/nexera-demo/demo/rental_data.json` is
-now a `demo_seed` 3 file, so a reset no longer reverts the demo to a pre-1.6.0 sample. That seed is static:
-its dates age, and regenerating it is a manual step. Running the reset by hand proved the cycle.
+**The demo sample resets to a 1.6.0-era file every night.** The 00:00 cron copies
+`/opt/nexera-demo/demo/rental_data.json`, now a `demo_seed` 3 file, so a reset no longer reverts the demo to
+a pre-1.6.0 sample. That seed is static: its dates age, and regenerating it is a manual step. Running the
+reset by hand proved the cycle.
 
 ## State at the last update
 
 - **The workbench is on the home server.** `~/work/nexera-property-manager` on `nexerav` is a clone of
-  `origin/main`, on 1.6.0 since 2026-12-05 and at `b1fa4b7`. The remote is
+  `origin/main`, on 1.6.0 since 2026-12-05 and on 1.6.1 since 2026-12-06. The remote is
   `git@github-pm:nexerav/nexera-property-manager.git`: the `github-pm` host alias uses this repository's own
   deploy key, `~/.ssh/nexera_pm_github`, added 2026-12-05 with write access. `ssh -T git@github-pm` answers
-  `Hi nexerav/nexera-property-manager!` and pushes from `nexerav` work, including the `v1.6.0` tag on
-  2026-12-06. That key cannot be reused on another repository, and `nexerav_github` stays bound to
+  `Hi nexerav/nexera-property-manager!` and pushes from `nexerav` work, including the `v1.6.0` and `v1.6.1`
+  tags on 2026-12-06. That key cannot be reused on another repository, and `nexerav_github` stays bound to
   `nexerav/nexerav.com`. The older clone on the rented server is no longer needed.
 - **The public names already answer from the home server.** `https://www.nexerav.com/`, `https://nexerav.com/`,
   and `https://demo.nexerav.com/login` returned 200. Cloudflare fronts them.
-- **The demo checkout is still not this workbench.** `/opt/nexera-demo/app` is now a fast-forward of
-  `origin/main` to `b1fa4b7`, so it holds 1.6.0. It is dirty by exactly two files: the `Dockerfile` (apt
+- **The demo checkout is still not this workbench.** `/opt/nexera-demo/app` is a fast-forward of `origin/main`
+  to `7f45f81`, so it holds 1.6.1. It is dirty by exactly two files: the `Dockerfile` (apt
   upgrade, pip and setuptools removed) and `requirements.txt` (`python-dotenv 1.2.2`, `gunicorn 23.0.0`,
   `pillow 13.0.0`). The owner chose to keep those pins on the demo on 2026-12-06; moving them into the
   repository is still a separate task. Do not copy them into the workbench as a side effect of another
