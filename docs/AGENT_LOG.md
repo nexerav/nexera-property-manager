@@ -1,5 +1,17 @@
 # Agent log
 
+## 2026-12-06, the website's download button
+
+What changed: On the live homepage at `/var/www/nexerav/index.html`, the free card's "Download on GitHub" button now points at `https://github.com/nexerav/nexera-property-manager/releases/latest` instead of the repository root, so it opens the newest release with the Mac and Windows zips. Nothing else on the page changed, and the footer "GitHub" link still goes to the repository. The previous file is kept as `index_backup_20261206_before_release_link.html`, because that directory has no version control. The old copy under the same path on the Cloud VM was not touched.
+
+Why: The owner pointed out that nexerav.com sends people to GitHub to fetch the Windows and Mac files. The button did reach GitHub, but the repository page, where the downloads are a sidebar item rather than the thing in front of you; `releases/latest` resolves to `v1.6.1` directly.
+
+Files: `/var/www/nexerav/index.html` (live site, not this repository), progress.md, docs/AGENT_LOG.md.
+
+Verification: `https://www.nexerav.com/` serves `href="https://github.com/nexerav/nexera-property-manager/releases/latest"` on that button with `cf-cache-status: DYNAMIC`, so no Cloudflare purge was needed, and the origin on `127.0.0.1:8080` agrees. `.../releases/latest` answers 200 and lands on `/releases/tag/v1.6.1`. The two direct links in `README.md` (`/releases/latest/download/Nexera-Property-Manager-{mac,windows}.zip`) return 200 with 20,632,511 and 20,130,800 bytes, the same sizes as the `v1.6.1` assets, so the "latest" paths already track releases without changing.
+
+Open items: the homepage still says only "Download on GitHub"; if the owner wants the two files named on the page, that is a copy change, not a link change.
+
 ## 2026-12-06 later, 1.6.1
 
 What changed: Fixed the three findings listed at the end of `docs/RELEASE-1.6.0.md` and released them as 1.6.1. `static/css/app.css` gained `[hidden] { display: none !important; }` because `.field { display: flex }` beat the hidden attribute, which painted the Category and Vendor fields on an Income recurring rule, the Recovery category on ordinary income, and the Custom dates boxes in the toolbar. `static/js/app.js` no longer fills `#rule-end` with today at startup: every empty date input had been set to today except `invoice-due`, so a new recurring rule silently ended the day it began and created no later month. `static/css/auth.css` lays `body` out as a column and stretches anything under `body` that is not `.box`, because the public demo's nginx injects a banner straight after `<body>` and the row layout put the sign-in card beside it instead of centring it. The Settings history empty state now explains what will appear. `version.py` and `CHANGELOG.md` carry 1.6.1, one test covers all of it, tag `v1.6.1` was pushed, and the demo was rebuilt.

@@ -61,5 +61,9 @@ reset by hand proved the cycle.
   `git stash list` in `/opt/nexera-demo/app` and in `/opt/nexera-demo/backups/2026-12-06/`, with the old
   image kept as `nexera-demo-demo:pre-1.6.0` for rollback.
 - **The website and the waitlist have no GitHub repo.** Their files exist only in the live directories above,
-  and in the old copies at the same paths on the Cloud VM.
+  and in the old copies at the same paths on the Cloud VM. On 2026-12-06 the homepage's "Download on GitHub"
+  button was pointed at `releases/latest` instead of the repository root, so a visitor lands on the newest
+  release and its two zips. The file before that edit is `index_backup_20261206_before_release_link.html` in
+  the same directory. The footer "GitHub" link still goes to the repository, which is correct. The Cloud VM
+  copy was not changed; it is being cancelled.
 - **Figma and Buffer** are outside this repo. The public names did not change.
